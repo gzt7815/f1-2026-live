@@ -1,0 +1,53 @@
+name: Publish season memory book
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - release.json
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify and unpack the static edition
+        run: |
+          set -euo pipefail
+          tag=$(jq -er '.tag | select(test("^[A-Za-z0-9._-]+$"))' release.json)
+          digest=$(jq -er '.sha256 | select(test("^[a-f0-9]{64}$"))' release.json)
+          curl --fail --location --retry 3 --output season-site.zip "https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/season-site.zip"
+          printf '%s  season-site.zip\n' "$digest" | sha256sum --check --strict
+          mkdir site
+          unzip -q season-site.zip -d site
+          test -f site/index.html
+          test -f site/LICENSE
+          test -f site/assets/cars/CREDITS.md
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4
