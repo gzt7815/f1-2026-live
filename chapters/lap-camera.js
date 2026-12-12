@@ -83,15 +83,15 @@ window.createLapCamera = function ({
     const eye = pose(scroll + anchor, anchor);
     return { x: eye.x - scroll, y: eye.y };
   }
-  function frame(distance, anchor, reveal) {
+  function frame(distance, anchor, reveal, lens) {
     const eye = pose(distance, anchor);
-    const angle = finalAngle * reveal,
+    const angle = finalAngle * reveal + (lens?.bank||0),
       c = Math.cos(angle),
       s = Math.sin(angle);
-    const zoom = Math.exp(Math.log(fit / unit) * reveal);
+    const zoom = Math.exp(Math.log(fit / unit) * reveal) * (lens?.zoom||1);
     const car = world(distance);
-    const ax = mix(car.x - eye.x, gateScreen.x, reveal);
-    const ay = mix(car.y - eye.y, gateScreen.y, reveal);
+    const ax = mix(car.x - eye.x, gateScreen.x, reveal) + (lens?.dx||0);
+    const ay = mix(car.y - eye.y, gateScreen.y, reveal) + (lens?.dy||0);
     const tx = ax - zoom * (c * car.x - s * car.y),
       ty = ay - zoom * (s * car.x + c * car.y);
     const cssMatrix = `matrix(${c * zoom},${s * zoom},${-s * zoom},${c * zoom},${tx},${ty})`;

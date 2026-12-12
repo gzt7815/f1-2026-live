@@ -1,12 +1,10 @@
 --- a/index.html
 +++ b/index.html
-@@ -37,7 +37,8 @@
-     </style>
+@@ -38,6 +38,7 @@
      <link rel="stylesheet" href="icons.css" />
      <link rel="stylesheet" href="brand.css" />
--    <link rel="stylesheet" href="line.css?edition=finish-print" />
-+    <link rel="stylesheet" href="line.css?edition=full-lap-print" />
-+    <link rel="stylesheet" href="chapters.css?v=full-lap-print" />
+     <link rel="stylesheet" href="line.css?edition=finish-print" />
++    <link rel="stylesheet" href="chapters.css?v=monaco-handoff" />
      <link rel="stylesheet" href="cover.css?edition=unified-collection" />
      <link rel="stylesheet" href="collection.css?v=event-menu" />
      <link rel="stylesheet" href="photo-viewer.css" />
@@ -16,12 +14,12 @@
      <script defer src="assets/circuit/silverstone.js"></script>
 -    <script defer src="lap-camera.js?edition=finish-print"></script>
 -    <script defer src="line.js?edition=finish-print"></script>
-+    <script defer src="lap-camera.js?edition=full-lap-print"></script>
-+    <script defer src="line.js?edition=full-lap-print"></script>
++    <script defer src="lap-camera.js?edition=monaco-handoff"></script>
++    <script defer src="line.js?edition=monaco-handoff"></script>
    </head>
    <body>
      <main id="runway" aria-label="The 2026 season">
-@@ -123,23 +124,16 @@
+@@ -123,23 +124,12 @@
              </button>
            </div>
          </section>
@@ -36,10 +34,6 @@
 -          </div>
 -          <figcaption>The podium <span>Silverstone, 5 July 2026</span></figcaption>
 -        </figure>
-+        <div class="chapter-flash" hidden aria-hidden="true">
-+          <span class="chapter-flash-number"></span><span class="chapter-flash-rule"></span>
-+        </div>
-+        <div class="chapter-sweep" aria-hidden="true"></div>
          <section id="lap-caption" hidden aria-labelledby="lap-name">
 -          <p class="eyebrow">The circuit you just traced</p>
 +          <p class="eyebrow">The line you drove</p>

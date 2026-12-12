@@ -63,8 +63,6 @@
     travelPosition = 0,
     lastFrame = 0;
   let openingVisit = true, reelVisit = false, snapCamera = true;
-  let chapterMark = null, previousChapter = undefined, previousReading = null, sweep = null;
-  const chapterFlash = $(".chapter-flash");
   let activeHash = location.hash;
   const make = (tag, cls, text) => {
     const node = document.createElement(tag);
@@ -86,36 +84,25 @@
   let lastGesture = -Infinity;
   const byPage = (n) => pages[n - 1];
   const chapters = score.marks.filter(m => [8, 17, 24, 33].includes(m.page));
-  function showChapter() {
+  function chapterHandoff() {
+    if (openingVisit || cam < origin || pullback || motion.matches) return null;
+    const chapter=chapters.find(m=>m.page===17);
+    const station=coordFor(chapter);
+    const width=W*(small ? 1.11 : 1.21);
+    const t=(cam-(station-width))/(width+W*.025);
+    if(t<0||t>1) return null;
+    const pulse=Math.sin(Math.PI*t)**2;
+    const d=cam+carAnchor(cam);
+    const h0=camera.directionAt(d-W*.13), hf=camera.directionAt(d+W*.21);
+    const delta=Math.atan2(Math.sin(hf-h0),Math.cos(hf-h0));
+    // The lens follows the reader along the track; a timer never changes scroll.
+    return {chapter,t,pulse,angle:hf,bank:clamp(-delta*.83,-.145,.145)*pulse,
+      zoom:1-(small?.14:.22)*pulse,
+      dx:-W*.17*Math.cos(hf)*pulse,dy:-H*(small?.16:.18)*Math.sin(hf)*pulse};
+  }
+  function chapterLabel() {
     const reading = cam + W * (small ? .045 : .15);
-    const current = chapters.findLast(m => pixel(m.x) <= reading) || null;
-    const nearest = motion.matches || pullback || openingVisit
-      ? null : chapters.find(m => Math.abs(pixel(m.x) - reading) < W * .53);
-    const forward=previousReading===null||reading>=previousReading;
-    if(nearest&&!motion.matches&&previousChapter!==undefined&&previousChapter!==current&&previousReading!==null&&Math.abs(previousReading-reading)<W*.36){
-      sweep?.cancel();
-      const angle=camera.directionAt(pixel(nearest.x)+carAnchor(cam)-W*(small?.045:.15));
-      const veil=$(".chapter-sweep");
-      veil.style.setProperty("--lap-seam",String(90+angle*180/Math.PI)+"deg");
-      const entry=forward?-28:28;
-      sweep=veil.animate([
-        {opacity:0,transform:`translateX(${entry}%)`},
-        {opacity:.69,offset:.32},
-        {opacity:0,transform:`translateX(${-entry}%)`}
-      ],{duration:760,easing:"cubic-bezier(.19,.48,.27,1)"});
-    }
-    previousChapter=current; previousReading=reading;
-    if (nearest !== chapterMark) {
-      chapterMark = nearest;
-      chapterFlash.hidden = !nearest;
-      view.classList.toggle("chapter-crossing",Boolean(nearest));
-      if (nearest) chapterFlash.firstElementChild.textContent = ["I","II","III","IV"][chapters.indexOf(nearest)];
-    }
-    if (nearest) {
-      const t=clamp((reading-pixel(nearest.x))/(W*.76)+.5,0,1);
-      chapterFlash.style.setProperty("--chapter-in", String(smooth(clamp(t/.32,0,1)) * (1-smooth(clamp((t-.68)/.32,0,1)))));
-      chapterFlash.style.setProperty("--chapter-progress", String(smooth(t)));
-    }
+    const current = chapters.findLast(m => pixel(m.x) <= reading);
     return current ? "Act " + ["I","II","III","IV"][chapters.indexOf(current)] : null;
   }
   const fieldAt = (x) =>
@@ -595,7 +582,7 @@
     // Start the pullback gently, but let the first corners read before
     // the last third of the shot instead of holding a straight for too long.
     const optic = 1 - Math.pow(1 - smooth(reveal), 1.48);
-    shot = camera.frame(cam + anchor, anchor, optic);
+    shot = camera.frame(cam + anchor, anchor, optic, chapterHandoff());
     return atFlag && pullback < 1;
   }
   function drawVehicle(anchor) {
@@ -625,6 +612,16 @@
     lastPose = selected;
   }
   function paintPaper() {
+    const handoff=chapterHandoff();
+    if(handoff){
+      const older=fieldAt(handoff.chapter.x-.35),newer=fieldAt(handoff.chapter.x);
+      const {angle,t}=handoff;
+      const c=Math.cos(angle),s=Math.sin(angle),breadth=Math.abs(W*c)+Math.abs(H*s);
+      const seam=1-smooth(clamp((t-.045)/.91,0,1));
+      const extra=.094*handoff.pulse;
+      view.style.background=`linear-gradient(${90+angle*180/Math.PI}deg,${older.paper} ${100*(seam-extra)}%,${newer.paper} ${100*(seam+extra)}%)`;
+      return (x,y)=>.5+((x-W/2)*c+(y-H/2)*s)/breadth<seam ? older : newer;
+    }
     const runIn = smooth(clamp(1 - (limit - cam) / (W * 0.93), 0, 1));
     if (runIn || pullback) {
       const field = score.fields.at(-1);
@@ -806,7 +803,7 @@
     recordTravel(cam);
     const anchor = carAnchor();
     const animatingFinish = setShot(time, anchor);
-    const chapterLabel=showChapter();
+    const activeChapterLabel=chapterLabel();
     const inkAt = paintPaper();
     const field = pullback
       ? score.fields.at(-1)
@@ -817,8 +814,11 @@
       trackControls.style.setProperty("--track-paper", field.paper);
     }
     const mastPaper = pullback ? field : inkAt(W * 0.12,H * .04);
+    const entering = !!chapterHandoff();
+    view.classList.toggle("approaching-chapter",entering);
+    if(entering) mast.style.setProperty("--mast-paper",mastPaper.paper);
     mast.style.setProperty("--brand-ink",mastPaper.ink);
-    if(chapterMark) view.style.setProperty("--section-paper",mastPaper.paper);
+
     const rightInk = pullback
       ? field.ink
       : inkAt(W * 0.93, H * 0.04).ink;
@@ -855,17 +855,6 @@
         n.visible = nearby;
       }
       if (nearby) {
-        if(n.image&&n.layoutBounds){
-          const r=n.layoutBounds, a=shot.project({x:r.x,y:r.y}), b=shot.project({x:r.x+r.w,y:r.y+r.h});
-          const area=Math.max(1,(b.x-a.x)*(b.y-a.y));
-          const inFrame=Math.max(0,Math.min(W,b.x)-Math.max(0,a.x))*Math.max(0,Math.min(H,b.y)-Math.max(0,a.y))/area;
-          // Don't leave stray slices of adjacent pictures at the edge. The
-          // image stays uncropped; it eases into view when almost all fits.
-          const alpha=smooth(clamp((inFrame-.78)/.205,0,1));
-          n.element.style.opacity=String(alpha);
-          n.element.style.pointerEvents=alpha>.56?"":"none";
-          n.image.style.pointerEvents=alpha>.56?"":"none";
-        }
         const centre = shot.project(n.inkSample);
         const stock = inkAt(centre.x, centre.y);
         if (stock !== n.inkStock) {
@@ -877,9 +866,7 @@
           // At rest, a word sits at its printed position. Reversing the camera
           // retraces exactly the same entrance, including the order of its masks.
           const isAct=n.item.style==="act";
-          const arc=cam + W*(small?.045:.15)-n.station;
-          const phase = motion.matches ? 1 : isAct
-            ? clamp((arc+W*.55)/(W*.55),0,1)
+          const phase = motion.matches || isAct ? 1
             : clamp((cam + W * 0.99 - n.left) / (W * 0.74), 0, 1);
           if (phase !== n.lastTitlePhase) {
             const chapter = n.item.style === "act";
@@ -929,7 +916,7 @@
     drawVehicle(anchor);
     current = currentMark();
     const where = pullback > .80 ? "Silverstone · British Grand Prix" : reelVisit ? "The final camera" :
-      cam < W * 0.54 ? "Personal edition" : chapterLabel ? chapterLabel + " / " + current.name : current.name;
+      cam < W * 0.54 ? "Personal edition" : activeChapterLabel ? activeChapterLabel + " / " + current.name : current.name;
     if (where !== lastActive) {
       $("#location").textContent = where;
       $("#status").textContent = where;

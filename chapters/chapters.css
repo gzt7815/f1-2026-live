@@ -1,53 +1,15 @@
-/* An act opens on the same driving canvas. A small spine and one fine rule
-   share the reader's progress without blocking photos or taking scroll over. */
-.chapter-flash{
-  position:absolute; z-index:2; pointer-events:none; inset:15% 6% auto auto;
-  display:flex; align-items:center; gap:12px; color:var(--mast-ink,#f7f1e7);
-  opacity:calc(var(--chapter-in,0) * .72); mix-blend-mode:normal;
-}
-.chapter-flash-number{
-  font:800 clamp(16px,2.85vw,44px)/1 "Memory Book Display",sans-serif;
-  font-variant-numeric:tabular-nums; letter-spacing:.01em;
-}
-.chapter-flash-rule{
-  width:clamp(20px,5vw,72px); height:1px; background:currentColor;
-  transform-origin:left center; transform:scaleX(var(--chapter-progress,0));
-}
-@media (max-width: 649px){
-  .chapter-flash{inset:13% 7% auto auto;}
-}
-/* Act spreads have a dedicated editorial gutter, with opposing lanes on
-   desktop and a readable column on handhelds. The canvas never snaps. */
 .item.act h2 { font-size:clamp(42px,min(6.24vw,11svh),108px); line-height:1.01; overflow-wrap:normal; }
 @media (max-width:649px) {
   .item.act h2 { font-size:clamp(29px,min(9.7vw,9.0svh),58px); line-height:1.04; }
 }
-#view.chapter-crossing .mast::before{
-  content:""; position:absolute; inset:-22px -7vw -14px; z-index:-1; pointer-events:none;
-  background:linear-gradient(var(--section-paper,#1e232a) 53%,transparent);
-}
-
-
-/* The numbers sit on the paper, not on top of photographs. One light sweep
-   follows the map tangent when an act changes; it never captures input. */
-.chapter-sweep{
-  position:absolute;z-index:2;pointer-events:none;inset:0;opacity:0;
-  background:linear-gradient(var(--lap-seam,106deg),transparent 24%,#fff4e82c 43%,#fff4e8ad 49.5%,#fff4e874 50.4%,transparent 68%);
-  mix-blend-mode:screen;
-}
-.chapter-flash{inset:12.5% 8% auto auto; opacity:calc(var(--chapter-in,0) * .78);}
-.chapter-flash-number{font-size:clamp(27px,5.3vw,86px);}
-.chapter-flash-rule{width:clamp(25px,6vw,100px);}
 .item.photo figcaption{white-space:normal; width:auto;max-width:100%;font-size:clamp(10px,1vw,13px);}
 #lap-caption{top:77%;left:5.9%;width:60%;}
 #lap-name{font-size:clamp(32px,5.2vw,86px);}
 #lap-caption .lap-result{margin-top:.45rem;}
-@media(max-width:649px){
-  .chapter-flash{inset:12.5% 7% auto auto;}
-  #lap-caption{top:69%;left:7%;width:86%;}
+#view.approaching-chapter .mast::before {
+  content:"";position:absolute;inset:-32px -5.5vw -9px;z-index:-1;pointer-events:none;
+  background:linear-gradient(var(--mast-paper,#1d2328) 48%,transparent);
 }
-@media(max-height:505px) and (min-aspect-ratio:1/1){
-  #lap-caption{top:73%;left:5%;width:56%;}
-  #lap-name{font-size:clamp(24px,3.75vw,44px);}
-}
-@media(prefers-reduced-motion:reduce){.chapter-sweep,.chapter-flash{display:none!important;}}
+
+@media(max-width:649px){#lap-caption{top:69%;left:7%;width:86%;}}
+@media(max-height:505px) and (min-aspect-ratio:1/1){#lap-caption{top:73%;left:5%;width:56%;}#lap-name{font-size:clamp(24px,3.75vw,44px);}}
