@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - release.json
+      - "chapters/**"
       - .github/workflows/pages.yml
   workflow_dispatch:
 
@@ -31,6 +32,10 @@ jobs:
           printf '%s  season-site.zip\n' "$digest" | sha256sum --check --strict
           mkdir site
           unzip -q season-site.zip -d site
+          if [[ "$tag" == "silverstone-finish-79155cf" ]]; then
+            git apply --directory=site chapters/index.patch
+            cp chapters/{line.js,lap-camera.js,chapters.css} site/
+          fi
           test -f site/index.html
           test -f site/LICENSE
           test -f site/assets/cars/CREDITS.md

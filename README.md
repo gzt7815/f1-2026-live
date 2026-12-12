@@ -7,3 +7,9 @@ The static website includes the complete racing line, all 58 original spreads an
 ## Publishing an update
 
 Attach the tested static files as `season-site.zip` to a new release in this repository. Place `index.html` at the archive root and include the bundled licences and attributions. Set the release tag and ZIP's SHA-256 in `release.json` on `main`. GitHub Actions verifies the checksum and deploys that edition to the same Pages address.
+
+## Chapter edition
+
+The chapter reader uses the existing verified Silverstone release for the original manuscript, photographs, models, credits and archive. Changes to `chapters/` publish to the same address. The index patch and replacement assets apply only to the pinned base tag. A subsequent full release should include these changes in its ZIP.
+
+[Start from the lights](https://gzt7815.github.io/f1-2026-live/#start) · [Replay the Silverstone pullback](https://gzt7815.github.io/f1-2026-live/#finish)
