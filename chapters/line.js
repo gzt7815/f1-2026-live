@@ -1,3 +1,565 @@
+/* Opening film. The five physical emitters, their lens spill, and every point
+   of the approved Verstappen portrait share the same canvas coordinates. */
+(() => {
+  "use strict";
+  const pit = document.querySelector("#pit");
+  const canvas = document.querySelector("#portrait-grain");
+  let context = null;
+  try { context = canvas.getContext("2d"); } catch {}
+  const root = document.documentElement;
+  const view = pit.closest("#view");
+  const mast = view.querySelector(".mast");
+  const skipButton = view.querySelector("#skip-opening");
+  const title = document.querySelector("#title");
+  const footer = pit.querySelector(".cover-foot");
+  const rows = Array.from(title.querySelectorAll(".title-row"));
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  let plate = window.CoverPlate;
+  let samples = "";
+  try {
+    samples = atob(plate.samples);
+    if (samples.length !== plate.width * plate.height || !plate.palette.length)
+      throw new Error("Incomplete portrait plate");
+  } catch {
+    plate = { width: 1, height: 1, palette: [] };
+    context = null;
+    samples = "";
+  }
+  const strikes = [220, 615, 1010, 1405, 1800];
+  const lightsOut = 2410;
+  const lastFrame = lightsOut + 3070;
+  const clamp = (v) => Math.max(0, Math.min(1, v));
+  const ease = (v) => {
+    v = clamp(v);
+    return v * v * (3 - 2 * v);
+  };
+  const blend = (a, b, t) => a + (b - a) * t;
+  const colors = plate.palette.map((hex) =>
+    [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)),
+  );
+  let seed = 314159;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  // Retain the order within a colour for efficient canvas painting. All geometry is local to the cover.
+  const groups = colors.map(() => []);
+  for (let i = 0; i < samples.length; i++) {
+    const colour = samples.charCodeAt(i),
+      light = i % 5;
+    const angle = random() * Math.PI * 2,
+      radius = Math.sqrt(random());
+    groups[colour].push({
+      u: ((i % plate.width) + 0.22 + 0.56 * random()) / plate.width,
+      v: (Math.floor(i / plate.width) + 0.22 + 0.56 * random()) / plate.height,
+      light,
+      dx: Math.cos(angle) * radius,
+      dy: Math.sin(angle) * radius,
+      lag: random(),
+      weight: random(),
+      spin: random() - 0.5,
+    });
+  }
+  let width = 0,
+    height = 0,
+    rect,
+    letters,
+    small,
+    frame = 0,
+    startTime = null,
+    time = lastFrame,
+    visible = true;
+  let aim = null,
+    pose = null,
+    skip = null;
+  const signal = {};
+  let visibleGroups = [];
+  function layout() {
+    width = pit.clientWidth;
+    height = pit.clientHeight;
+    if (!width || !height) return;
+    small = width <= 650;
+    // Fill every edge with one continuous photographic field. Keep the face and raised arm
+    // in view as the same original composition is reframed for landscape and portrait.
+    const landscape = width > height;
+    const coverScale =
+      Math.max(width / 1866, height / 2261) * (landscape ? 1.1 : 1);
+    const w = 1866 * coverScale,
+      h = 2261 * coverScale;
+    rect = {
+      x: (width - w) * (landscape ? 0.035 : 0.48),
+      y: (height - h) * 0.47,
+      w,
+      h,
+    };
+    const cell = w / plate.width;
+    pit.classList.toggle("cover-canvas-ready", Boolean(context));
+    visibleGroups = groups.map((group) =>
+      group.filter((dot) => {
+        const x = rect.x + dot.u * w,
+          y = rect.y + dot.v * h;
+        return (
+          x >= -cell && x <= width + cell && y >= -cell && y <= height + cell
+        );
+      }),
+    );
+    const coverBox = pit.getBoundingClientRect();
+    const titleBox = title.getBoundingClientRect();
+    letters = {
+      x: titleBox.left - coverBox.left,
+      y: titleBox.top - coverBox.top,
+      w: Math.max(1, titleBox.width),
+      h: titleBox.height,
+    };
+    const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    context?.setTransform(ratio, 0, 0, ratio, 0, 0);
+    signal.pitch = Math.min(width * 0.164, height * 0.185, 167);
+    signal.radius = signal.pitch * 0.292;
+    signal.y = height * (small ? 0.445 : 0.452);
+    schedule();
+  }
+  function schedule() {
+    if (visible && !frame) frame = requestAnimationFrame(draw);
+  }
+  function lampX(i) {
+    return width * 0.5 + (i - 2) * signal.pitch;
+  }
+  function circle(c, x, y, radius, fill) {
+    c.fillStyle = fill;
+    c.beginPath();
+    c.arc(x, y, radius, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  // A cold steel gantry emerges in a low track-side exposure. The warm light
+  // is local to the glass and its lens spill; the screen itself never flashes.
+  function gantry(t) {
+    const dt = t - lightsOut;
+    const fade = 1 - ease(dt / 485);
+    if (!fade) return;
+    const c = context, y = signal.y;
+    // A small camera push stops before the held five-light frame: the
+    // last geometry is exactly the emitter geometry used by the flight.
+    const p = signal.pitch * (.934 + .066 * ease(t / 1960));
+    const lit = strikes.map(strike => dt < 0 ? ease((t - strike) / 114) : 0);
+    const charge = lit.reduce((sum, n) => sum + n, 0) / strikes.length;
+    c.save();
+    c.globalAlpha = fade;
+    const world = c.createRadialGradient(width * .5, y, p * .22,
+      width * .5, y, Math.max(width * .61, height * .67));
+    world.addColorStop(0, "#242326");
+    world.addColorStop(.42, "#15161a");
+    world.addColorStop(1, "#08090b");
+    c.fillStyle = world;
+    c.fillRect(0, 0, width, height);
+
+    const floor = c.createLinearGradient(0, y + p * .48, 0, height);
+    floor.addColorStop(0, "#11121600");
+    floor.addColorStop(.43, "#17161a80");
+    floor.addColorStop(1, "#08080cb0");
+    c.fillStyle = floor;
+    c.fillRect(0, y + p * .48, width, height);
+
+    // The edges of the staging lane give scale and converge below the rig.
+    const lane = c.createLinearGradient(0, y + p * .54, 0, height);
+    lane.addColorStop(0, "#72778100");
+    lane.addColorStop(.72, "#72778143");
+    lane.addColorStop(1, "#7277810b");
+    c.strokeStyle = lane;
+    c.lineWidth = 1;
+    for (const side of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(width * .5 + side * p * .76, y + p * .54);
+      c.lineTo(width * .5 + side * width * .5, height);
+      c.stroke();
+    }
+    // A broad but unlit support spans the full lane. The centre hardware is
+    // brighter than the ends so the dark frame still has a clear silhouette.
+    const beam = c.createLinearGradient(0, 0, width, 0);
+    beam.addColorStop(0, "#101114");
+    beam.addColorStop(.22, "#222429");
+    beam.addColorStop(.50, "#303237");
+    beam.addColorStop(.78, "#222429");
+    beam.addColorStop(1, "#101114");
+    c.fillStyle = beam;
+    c.fillRect(0, y - p * .43, width, p * .54);
+    c.fillStyle = "#6a71754d";
+    c.fillRect(0, y - p * .43, width, 1);
+    c.fillStyle = "#0a0b0de0";
+    c.fillRect(0, y + p * .11, width, Math.max(2, p * .035));
+
+    for (let i = 0; i < strikes.length; i++) {
+      c.save();
+      const x = width * .5 + (i - 2) * p;
+      c.translate(x, y);
+      c.scale(p, p);
+      const power = lit[i];
+      const body = c.createLinearGradient(0, -.55, 0, .53);
+      body.addColorStop(0, "#55575c");
+      body.addColorStop(.065, "#303136");
+      body.addColorStop(.18, "#26272c");
+      body.addColorStop(.72, "#17181b");
+      body.addColorStop(1, "#0d0e10");
+      c.fillStyle = body;
+      c.strokeStyle = "#55565c";
+      c.lineWidth = .0065;
+      c.beginPath();
+      c.moveTo(-.425, -.38);
+      c.lineTo(-.355, -.495);
+      c.lineTo(.355, -.495);
+      c.lineTo(.425, -.38);
+      c.lineTo(.425, .395);
+      c.lineTo(.354, .492);
+      c.lineTo(-.354, .492);
+      c.lineTo(-.425, .395);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      c.fillStyle = "#131417";
+      c.fillRect(-.353, -.416, .706, .043);
+      c.fillStyle = "#75767b4d";
+      c.fillRect(-.336, -.417, .672, .006);
+      for (const ax of [-1, 1]) for (const ay of [-1, 1]) {
+        circle(c, ax * .348, ay * .315, .018, "#0e0f11");
+        circle(c, ax * .347, ay * .319, .010, "#56595e");
+      }
+
+      // Recessed machine-cut lens with a LED grid, not a flat red disc.
+      const rim = c.createLinearGradient(0, -.35, 0, .35);
+      rim.addColorStop(0, "#09090a");
+      rim.addColorStop(.57, "#161519");
+      rim.addColorStop(1, "#515154");
+      circle(c, 0, 0, .349, "#191a1c");
+      circle(c, 0, 0, .335, rim);
+      circle(c, 0, 0, .313, "#0c0a0c");
+      const glass = c.createRadialGradient(-.064, -.075, .012, 0, 0, .292);
+      glass.addColorStop(0, "#302226");
+      glass.addColorStop(.58, "#20191c");
+      glass.addColorStop(1, "#110e11");
+      circle(c, 0, 0, .292, glass);
+
+      if (power) {
+        c.globalAlpha = fade * power;
+        const flare = c.createRadialGradient(0, 0, .15, 0, 0, .72 + charge * .13);
+        flare.addColorStop(0, "#ff312280");
+        flare.addColorStop(.38, "#ec2a2247");
+        flare.addColorStop(.71, "#a81b1419");
+        flare.addColorStop(1, "#8d1b1100");
+        circle(c, 0, 0, .86, flare);
+
+        const burn = c.createRadialGradient(-.038, -.026, .004, 0, 0, .292);
+        burn.addColorStop(0, "#ff6955");
+        burn.addColorStop(.45, "#f73d30");
+        burn.addColorStop(.76, "#dc2422");
+        burn.addColorStop(.93, "#aa1c1c");
+        burn.addColorStop(1, "#6d1415");
+        circle(c, 0, 0, .292, burn);
+        c.globalAlpha = fade;
+      }
+
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const dist = Math.hypot(dx, dy);
+        if (dist > 4.55) continue;
+        const falloff = 1 - .32 * (dist / 4.55);
+        circle(c, dx * .057, dy * .057, .023, "#15101433");
+        if (power) {
+          c.globalAlpha = fade * power * falloff;
+          circle(c, dx * .057, dy * .057, .0157, "#ff7b66");
+          c.globalAlpha = fade;
+        }
+      }
+      c.restore();
+      // Small silk-screened unit numbers are part of the hardware, not a HUD.
+      c.textAlign = "center";
+      c.font = "600 " + Math.max(7, p * .066) + "px Titillium, system-ui";
+      c.fillStyle = power > .6 ? "#d69589" : "#98999c";
+      c.fillText("0" + (i + 1), x, y + p * .432);
+    }
+    if (charge) {
+      const streak = c.createLinearGradient(width * .5 - p * 2.85, 0,
+        width * .5 + p * 2.85, 0);
+      streak.addColorStop(0, "#db281400");
+      streak.addColorStop(.22, "#ed3d232a");
+      streak.addColorStop(.72, "#f44c2b3b");
+      streak.addColorStop(1, "#db281400");
+      c.globalAlpha = fade * Math.pow(charge, 1.4) * .67;
+      c.fillStyle = streak;
+      c.fillRect(width * .5 - p * 2.85, y - 1, p * 5.7, 2);
+    }
+    c.restore();
+  }
+
+  function field(t) {
+    const c = context;
+    c.clearRect(0, 0, width, height);
+    gantry(t);
+    if (t < lightsOut + 36) return;
+    const tint = ease((t - lightsOut - 100) / 1180);
+    const dt = t - lightsOut;
+    const headRadius = signal.radius;
+    const cell = rect.w / plate.width;
+    const settled = t >= lightsOut + 1870;
+    const reach = Math.min(width, height) * 0.18;
+    for (let k = 0; k < groups.length; k++) {
+      const rgb = colors[k],
+        luma = (rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722) / 255;
+      const tone = Math.pow(luma, 0.78) * 255;
+      const channel = (n) =>
+        Math.round(
+          blend(
+            n === 0 ? 245 : n === 1 ? 89 : 62,
+            Math.min(255, 10 + (0.37 * tone + 0.63 * rgb[n]) * 1.23),
+            tint,
+          ),
+        );
+      c.fillStyle =
+        "rgb(" + channel(0) + " " + channel(1) + " " + channel(2) + ")";
+      for (const dot of visibleGroups[k]) {
+        const tx = rect.x + dot.u * rect.w,
+          ty = rect.y + dot.v * rect.h;
+        let x = tx,
+          y = ty;
+        const foot = ease((ty / height - 0.67) / 0.29);
+        const ink =
+          (0.77 + 0.23 * ease(tx / width)) *
+          (1 - foot * (small ? 0.47 : 0.42 * (1 - ease(tx / width))));
+        const bodyAlpha = ink * (0.63 + 0.36 * Math.sqrt(luma));
+        const bodySize = Math.max(
+          0.85,
+          cell * (0.25 + 0.52 * Math.sqrt(luma)) * (0.93 + dot.weight * 0.12),
+        );
+        let alpha = bodyAlpha,
+          size = bodySize;
+        if (settled) {
+          if (aim) {
+            const dx = tx - aim.x,
+              dy = ty - aim.y;
+            const strength = clamp(1 - (dx * dx + dy * dy) / (reach * reach));
+            x += dx * strength * 0.083;
+            y += dy * strength * 0.083;
+            alpha = Math.min(1, alpha + strength * 0.24);
+            size *= 1 + strength * 0.14;
+          }
+        } else {
+          const sx = lampX(dot.light) + dot.dx * headRadius * .88;
+          const sy = signal.y + dot.dy * headRadius * .88;
+          const u = clamp((dt - 36 - dot.lag * 103) / (1190 + dot.lag * 529));
+          const sweep = ease(u);
+          const arc = Math.sin(Math.PI * u);
+          // First the lens opens outward from each emitter; then the exact
+          // colours of the photograph take over without a cut or an overlay.
+          const blow = Math.pow(1 - Math.exp(-u * 9), 1.20) * Math.pow(1 - u, 2.16);
+          const vx = (dot.dx * .37 + dot.spin * .11 + (dot.light - 2) * .048) * width;
+          const vy = (dot.dy * .54 - dot.dx * .09) * height;
+          x = blend(sx, tx, sweep) + blow * vx;
+          y = blend(sy, ty, sweep) + blow * vy - arc * (.07 + .08 * dot.weight) * height;
+          alpha = blend((.26 + .5 * dot.weight) * ease(u / .065), bodyAlpha, tint);
+          size = blend(Math.max(.7, headRadius * .033), bodySize, sweep);
+          // Sparse short optical trails, restricted to the first part of
+          // flight. They provide velocity without adding another light event.
+          if (u > .032 && u < .24 && dot.weight > .966) {
+            const cut = .10 * (1 - u / .24);
+            c.globalAlpha = alpha * .31 * ease((u - .032) / .04);
+            c.strokeStyle = c.fillStyle;
+            c.lineWidth = Math.max(.65, size * .54);
+            c.beginPath();
+            c.moveTo(x - vx * cut, y - vy * cut);
+            c.lineTo(x, y);
+            c.stroke();
+          }
+        }
+        if (alpha < 0.015) continue;
+        c.globalAlpha = alpha;
+        c.fillRect(x - size * 0.5, y - size * 0.5, size, size);
+      }
+    }
+    c.globalAlpha = 1;
+  }
+  const carSize = (w) => Math.min(w * (w <= 650 ? 0.132 : 0.052), 77);
+  function parked(w = width, h = height) {
+    const compact = w <= 650;
+    const unblockedY = footer.offsetTop - carSize(w) * (470 / 1600) - 8;
+    return {
+      x: w * (compact ? 0.859 : 0.895),
+      y: Math.min(h * (compact ? 0.798 : 0.853), unblockedY),
+    };
+  }
+  function choreograph(t) {
+    const progress = clamp((t - lightsOut - 990) / 1700),
+      park = parked();
+    const cross = ease(progress / 0.7),
+      turn = ease((progress - 0.68) / 0.32);
+    const sx = letters.x - 32,
+      sy = letters.y + letters.h * 0.15;
+    const endX = letters.x + letters.w * 1.07,
+      endY = letters.y + letters.h * 0.9;
+    const x = blend(blend(sx, endX, cross), park.x, turn);
+    const y =
+      blend(blend(sy, endY, cross), park.y, turn) -
+      Math.sin(turn * Math.PI) * height * 0.045;
+    const a = Math.atan2(endY - sy, endX - sx);
+    pose = {
+      x,
+      y,
+      angle: blend(a, 0, ease((progress - 0.58) / 0.42)),
+      alpha: ease(progress / 0.13),
+      size: carSize(width),
+    };
+    // Each edge follows the car's actual sweep. Row masks retain the printed glyph shapes.
+    rows.forEach((row, i) => {
+      const nose = (blend(sx, endX, cross) - letters.x + 12) / letters.w;
+      const delay = i * 0.085;
+      const reveal = clamp((nose - delay) / (1.01 - delay));
+      const pull = 1 - ease(reveal);
+      // The aperture follows the nose while the type moves through it, like printed
+      // lines being pulled into register. The four approved outlines stay intact.
+      row.style.clipPath =
+        "inset(0 " + (100 * (1 - reveal)).toFixed(2) + "% 0 0)";
+      row.firstElementChild.style.transform = pull
+        ? "translate(" +
+          (-9 * pull).toFixed(2) +
+          "%," +
+          ((41 + i * 6) * pull).toFixed(2) +
+          "%)"
+        : "";
+    });
+    const deck = ease((t - lightsOut - 1860) / 780),
+      credit = ease((t - lightsOut - 2140) / 650);
+    view.style.setProperty("--cover-mast", String(credit));
+    pit.style.setProperty("--deck", String(deck));
+    pit.style.setProperty("--controls", String(credit));
+    const phase =
+      t < lightsOut
+        ? "signals"
+        : t < lightsOut + 1450
+          ? "flight"
+          : t < lastFrame
+            ? "portrait"
+            : "ready";
+    if (pit.dataset.phase !== phase) pit.dataset.phase = phase;
+    window.dispatchEvent(new Event("season-cover-pose"));
+  }
+  function revealControls() {
+    const moveFocus = document.activeElement === skipButton;
+    skip?.abort();
+    pit.classList.remove("exposing");
+    footer.inert = mast.inert = false;
+    if (moveFocus) footer.querySelector("#depart").focus({ preventScroll: true });
+  }
+
+  function draw(now) {
+    frame = 0;
+    if (!visible || !width || !rect) return;
+    if (startTime !== null) {
+      time = Math.max(0, Math.min(lastFrame, now - startTime));
+      choreograph(time);
+    } else if (!pose) choreograph(lastFrame);
+    if (context) field(time);
+    if (startTime !== null && time < lastFrame) schedule();
+    else if (startTime !== null) {
+      startTime = null;
+      revealControls();
+    }
+  }
+  function finish() {
+    root.classList.remove("grid-arrival");
+    startTime = null;
+    time = lastFrame;
+    revealControls();
+    if (rect) choreograph(time);
+    schedule();
+  }
+  function skipOnIntent(e) {
+    const onSkip = e.target instanceof Element && e.target.closest("#skip-opening");
+    if (onSkip && (e.type !== "keydown" || e.key !== "Escape")) return;
+    if (e.type === "keydown") {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+      } else if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "PageDown",
+        "PageUp", "Home", "End", " "].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+    }
+    if (e.type === "wheel" && (e.ctrlKey || e.metaKey)) return;
+    finish();
+  }
+  function start(replay) {
+    const first = root.classList.contains("grid-arrival");
+    pit.classList.toggle("stipple-fallback", !context);
+    layout();
+    if ((!replay && !first) || !context || reduce.matches) {
+      finish();
+      return;
+    }
+    root.classList.remove("grid-arrival");
+    try {
+      sessionStorage.setItem("rg.racing-line.2026.1.lights", "1");
+    } catch {}
+    skip?.abort();
+    skip = new AbortController();
+    const moveFocus = mast.contains(document.activeElement) || footer.contains(document.activeElement);
+    pit.classList.add("exposing");
+    footer.inert = mast.inert = true;
+    if (moveFocus) skipButton.focus({ preventScroll: true });
+    time = 0;
+    startTime = performance.now();
+    choreograph(0);
+    field(0);
+    for (const type of ["wheel", "pointerdown", "keydown", "touchstart"])
+      addEventListener(type, skipOnIntent, {
+        capture: true,
+        passive: type !== "keydown",
+        signal: skip.signal,
+      });
+    schedule();
+  }
+  function point(e) {
+    if (
+      !visible ||
+      reduce.matches ||
+      startTime !== null ||
+      e.pointerType === "touch"
+    )
+      return;
+    const box = pit.getBoundingClientRect();
+    aim = { x: e.clientX - box.left, y: e.clientY - box.top };
+    schedule();
+  }
+  document
+    .querySelector("#view")
+    .addEventListener("pointermove", point, { passive: true });
+  document.querySelector("#view").addEventListener("pointerleave", () => {
+    aim = null;
+    schedule();
+  });
+  const fit = () => {
+    layout();
+    if (rect && startTime === null) choreograph(lastFrame);
+  };
+  if (window.ResizeObserver) {
+    const observer = new ResizeObserver(fit);
+    for (const el of [pit, title, footer]) observer.observe(el);
+  } else addEventListener("resize", fit, { passive: true });
+  reduce.addEventListener("change", (event) => {
+    if (event.matches) finish();
+  });
+  window.SeasonCover = {
+    start,
+    skip: finish,
+    getPose: () => pose,
+    getDock: parked,
+    setVisible(value) {
+      if (visible === value) return;
+      visible = value;
+      if (visible) {
+        layout();
+        schedule();
+      } else if (startTime !== null) finish();
+    },
+  };
+})();
+
 (() => {
   "use strict";
   const $ = (s) => document.querySelector(s);

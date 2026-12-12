@@ -1,25 +1,43 @@
 --- a/index.html
 +++ b/index.html
-@@ -38,6 +38,7 @@
+@@ -27,7 +27,11 @@
+                 sessionStorage.getItem(key + ".lights")) return;
+           } catch {}
+         }
+-        document.documentElement.classList.add("grid-arrival");
++        const root = document.documentElement;
++        root.classList.add("grid-arrival");
++        // If the deferred opening never starts, reveal the static cover.
++        addEventListener("DOMContentLoaded", () => root.classList.remove("grid-arrival"), { once: true });
++        setTimeout(() => root.classList.remove("grid-arrival"), 3000);
+       })();
+     </script>
+     <style>
+@@ -38,20 +42,20 @@
      <link rel="stylesheet" href="icons.css" />
      <link rel="stylesheet" href="brand.css" />
      <link rel="stylesheet" href="line.css?edition=finish-print" />
-+    <link rel="stylesheet" href="chapters.css?v=film-and-folio" />
++    <link rel="stylesheet" href="chapters.css?v=start-gantry" />
      <link rel="stylesheet" href="cover.css?edition=unified-collection" />
      <link rel="stylesheet" href="collection.css?v=event-menu" />
      <link rel="stylesheet" href="photo-viewer.css" />
-@@ -50,8 +51,8 @@
+     <link rel="preload" href="assets/cover/lettering.svg" as="image" />
+     <script defer src="assets/cover/portrait.js"></script>
+-    <script defer src="cover.js?edition=windowed"></script>
+     <script defer src="assets/sequence/book.js"></script>
+     <script defer src="line-score.js?edition=finish-print"></script>
+     <script defer src="photo-viewer.js"></script>
      <script defer src="engineering.js?v=collection"></script>
      <script defer src="collection.js?v=event-menu"></script>
      <script defer src="assets/circuit/silverstone.js"></script>
 -    <script defer src="lap-camera.js?edition=finish-print"></script>
 -    <script defer src="line.js?edition=finish-print"></script>
 +    <script defer src="lap-camera.js?edition=film-and-folio"></script>
-+    <script defer src="line.js?edition=film-and-folio"></script>
++    <script defer src="line.js?edition=start-gantry"></script>
    </head>
    <body>
      <main id="runway" aria-label="The 2026 season">
-@@ -123,23 +124,20 @@
+@@ -123,23 +127,20 @@
              </button>
            </div>
          </section>

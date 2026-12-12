@@ -140,3 +140,27 @@ html[data-folio-turn="out"]::view-transition-new(folio-identity) { animation-dir
   html[data-folio-turn]::view-transition-old(*),
   html[data-folio-turn]::view-transition-new(*) { animation-duration: 1ms; }
 }
+
+/* The gantry is drawn into the portrait plate; only the seated artwork and
+   the skip control have to exist independently of a working animation. */
+html:not(.grid-arrival) #pit:not(.cover-canvas-ready) .cover-portrait {
+  background: url(assets/cover/stipple.webp) 48% 47% / cover no-repeat;
+}
+#view:has(#pit.exposing) #skip-opening {
+  color: #dedbda;
+  padding: 0 .76rem;
+  font-size: clamp(13px, 1.05vw, 15px);
+  background: #0c0d10b8;
+  border: 1px solid #97989c45;
+  border-radius: 2px;
+}
+#skip-opening:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+/* Keep the browser's reserved gutter dark without shifting the cover. */
+html:is(.grid-arrival, :has(#pit.exposing), :has(#view.on-cover)):not(:has(#runway[hidden])) {
+  background-color: #0c0d10;
+  scrollbar-color: #38343a #0c0d10;
+}
