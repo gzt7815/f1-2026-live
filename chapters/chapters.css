@@ -9,8 +9,9 @@
 @media(max-width:649px){#lap-caption{top:69%;left:7%;width:86%;}}
 @media(max-height:505px) and (min-aspect-ratio:1/1){#lap-caption{top:73%;left:5%;width:56%;}#lap-name{font-size:clamp(24px,3.75vw,44px);}}
 
-/* Grey afterimages printed behind the same car and track. The mask takes
-   the edges out of the original photographs without framing them as cards. */
+/* Photographs dissolve on the same stock behind the car and circuit.
+   The isolated pair adds their opacity-weighted tones before screening onto
+   the paper, so a half-dissolved pair doesn't dip to black between plates. */
 #finish-memory[hidden] { display: none; }
 #finish-memory {
   position: absolute;
@@ -19,7 +20,10 @@
   overflow: hidden;
   pointer-events: none;
   mix-blend-mode: screen;
+  isolation: isolate;
 }
+#finish-memory img:not([data-print]) { display: none; }
+#finish-memory img[data-print] { will-change: transform, opacity; }
 #finish-memory img {
   position: absolute;
   top: 48%;
@@ -30,10 +34,14 @@
   display: block;
   opacity: 0;
   transform-origin: center;
-  filter: grayscale(1) brightness(.72) contrast(1.12);
+  mix-blend-mode: plus-lighter;
+  filter: grayscale(1) sepia(.11) brightness(var(--plate-gain, .72)) contrast(1.12);
   mask-image: linear-gradient(90deg,transparent 0%,#000 16%,#000 84%,transparent 100%),
               linear-gradient(0deg,transparent 0%,#000 17%,#000 83%,transparent 100%);
   mask-composite: intersect;
+}
+#finish-memory img[data-shot="p20-2"] {
+  filter: grayscale(1) brightness(.72) contrast(1.12);
 }
 #view.finish-memory-live #track-controls { visibility: hidden; }
 #lap-caption { left: 6%; top: 75%; width: 55%; }
@@ -163,4 +171,20 @@ html:not(.grid-arrival) #pit:not(.cover-canvas-ready) .cover-portrait {
 html:is(.grid-arrival, :has(#pit.exposing), :has(#view.on-cover)):not(:has(#runway[hidden])) {
   background-color: #0c0d10;
   scrollbar-color: #38343a #0c0d10;
+}
+
+/* Contact-print depth belongs to the reading plane, outside every image box. */
+@media (prefers-reduced-motion: no-preference) {
+  #world .impression {
+    transform: translate(-50%, -50%) var(--impression-drift, translate(0, 0));
+  }
+  #foreground .folio-raised img {
+    box-shadow:
+      0 calc(10px * var(--print-lift)) calc(20px * var(--print-lift))
+      rgb(12 15 19 / calc(.31 * var(--print-lift)));
+  }
+}
+html[data-reading-stock]:has(#runway:not([hidden])):not(.grid-arrival, :has(#pit.exposing), :has(#view.on-cover)) {
+  background-color: var(--reading-stock);
+  scrollbar-color: color-mix(in srgb, #85878a 58%, var(--reading-stock)) var(--reading-stock);
 }

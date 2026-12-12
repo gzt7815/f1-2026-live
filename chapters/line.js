@@ -645,37 +645,53 @@
   });
   let lastGesture = -Infinity;
   const byPage = (n) => pages[n - 1];
+  const bodyFrameFor = (image) => {
+    const original = window.SeasonBodyFrames?.[image.src];
+    if (!original) return image;
+    const [src, width, height, source, alt] = original;
+    return { ...image, src, aspect: width / height, source, alt };
+  };
+  const photoAspect = ({ aspect, box: [left, top, right, bottom] }) =>
+    aspect ?? (right - left) / (bottom - top);
   const chapters = score.marks.filter(m => [8, 17, 24, 33].includes(m.page));
   // Four different moves through one world. Widths are measured in viewport
   // lengths; rates and headings are functions of distance, never elapsed time.
   const chapterShots = {
-    8:  { name: "lift",    lead: [1.02, 1.00], peak: .62, bank: .020,
-      zoom: [.105, .145], slide: -.075, crane: -.108, paper: .92, fold: [.12, .88] },
+    8:  { name: "lift",    lead: [1.07, 1.04], peak: .60, bank: .023,
+      zoom: [.122, .153], slide: -.071, crane: -.129, paper: .92, fold: [.12, .88] },
     17: { name: "widen",   lead: [1.24, 1.12], peak: .51, bank: -.055,
       zoom: [.370, .217], slide: -.105, crane: .085, deskCrane: .052, paper: -1.43, fold: [.10, .88] },
-    24: { name: "traverse",lead: [1.09, 1.06], peak: .58, bank: .067,
-      zoom: [.105, .136], slide: -.155, crane: -.045, paper: .47, fold: [.12, .85] },
-    33: { name: "settle",  lead: [1.08, 1.08], peak: .46, bank: -.024,
-      zoom: [.121, .140], slide: .126, crane: -.055, paper: 2.45, fold: [.11, .86] },
+    24: { name: "traverse",lead: [1.15, 1.10], peak: .56, bank: .089,
+      zoom: [.127, .150], slide: -.176, crane: -.045, paper: .47, fold: [.12, .85] },
+    33: { name: "settle",  lead: [1.12, 1.09], peak: .44, bank: -.027,
+      zoom: [.132, .144], slide: .139, crane: -.055, paper: 2.45, fold: [.11, .86] },
   };
+  const chapterEnvelope = (u, peak) => u < peak ? smooth(u / peak) : smooth((1 - u) / (1 - peak));
+  let fittedMonaco = null;
   function chapterHandoff() {
-    if (openingVisit || cam < origin || pullback || motion.matches) return null;
+    return openingVisit || pullback ? null : chapterLensAt(cam, fittedMonaco);
+  }
+  function chapterLensAt(position, monacoCue) {
+    if (position < origin || motion.matches) return null;
     const device = small ? 1 : 0;
     for (const chapter of chapters) {
-      const cue = chapterShots[chapter.page], station = coordFor(chapter);
+      const cue = chapter.page === 17 && monacoCue ? monacoCue : chapterShots[chapter.page];
+      const station = coordFor(chapter);
       const width = W * cue.lead[device];
-      const t = (cam - station + width) / width;
+      const t = (position - station + width) / width;
       if (t <= 0 || t >= 1) continue;
-      const envelope = (u, peak) => u < peak ? smooth(u / peak) : smooth((1 - u) / (1 - peak));
-      const lens = envelope(t, cue.peak);
+      const lens = chapterEnvelope(t, cue.peak);
       // The dolly starts turning before the folio catches up; all channels
       // share a zero slope at both ends, so pausing or reversing is seamless.
-      const lead = envelope(t, Math.max(.23, cue.peak - .16));
-      const settle = envelope(t, Math.min(.76, cue.peak + .16));
+      const lead = chapterEnvelope(t, Math.max(.23, cue.peak - (cue.name === "traverse" ? .23 : .16)));
+      const settle = chapterEnvelope(t, Math.min(.78, cue.peak + (cue.name === "settle" ? .23 : .16)));
       const tone = smooth(clamp((t - cue.fold[0]) / (cue.fold[1] - cue.fold[0]), 0, 1));
       const mobileTilt = small ? .64 : 1;
       return {
         chapter, angle: cue.paper, tone,
+        // Let the contact print read as a separate layer through the catch.
+        // Scale and position stay locked to the world; only the shadow changes.
+        lift: smooth(clamp((t - .43) / .32, 0, 1)) * smooth(clamp((1 - t) / .25, 0, 1)),
         depth: .092 * Math.sin(Math.PI * tone),
         bank: cue.bank * mobileTilt * (cue.name === "traverse" ? lead - .61 * settle : lens),
         zoom: 1 - cue.zoom[device] * lens,
@@ -689,6 +705,40 @@
     const reading = cam + W * (small ? .045 : .15);
     const current = chapters.findLast(m => pixel(m.x) <= reading);
     return current ? "Act " + ["I","II","III","IV"][chapters.indexOf(current)] : null;
+  }
+  function fitMonacoHandoff() {
+    // On wide screens different real photographs can occupy the last two
+    // Monaco slots. Frame their shared vertical passage using the actual mounts.
+    if (small || W / H < 1.65) return null;
+    const chapter = chapters.find(m => m.page === 17);
+    const cue = chapterShots[17];
+    const outgoing = nodes.filter(n => n.item.page === 16 && !n.element.hidden && n.layoutBounds);
+    const incoming = nodes.find(n => n.item.page === 17 && !n.element.hidden && n.layoutBounds);
+    if (!outgoing.length || !incoming) return null;
+    const t = cue.peak, position = coordFor(chapter) - W * cue.lead[0] * (1 - t);
+    const anchor = carAnchor(position);
+    const lead = chapterEnvelope(t, Math.max(.23, t - .16));
+    const settle = chapterEnvelope(t, Math.min(.76, t + .16));
+    function edges(zoom, crane) {
+      const projection = camera.frame(position + anchor, anchor, 0, {
+        zoom, bank: cue.bank, dx: W * cue.slide * lead, dy: H * crane * settle,
+      });
+      function span(n) {
+        const {x,y,w} = n.layoutBounds, h = n.element.offsetHeight;
+        const heights = [[x,y], [x+w,y], [x,y+h], [x+w,y+h]]
+          .map(([x,y]) => projection.project({x,y}).y);
+        return [Math.min(...heights), Math.max(...heights)];
+      }
+      return [Math.min(...outgoing.map(n => span(n)[0])), span(incoming)[1]];
+    }
+    const baseZoom = 1 - cue.zoom[0];
+    const [top, bottom] = edges(baseZoom, cue.deskCrane);
+    if (Math.min(H - top, bottom) >= H * .105) return null;
+    const gap = (top - bottom) / H;
+    const zoom = Math.min(baseZoom, baseZoom * .80 / Math.max(.80, gap));
+    const [above, below] = edges(Math.max(.54, zoom), 0);
+    const crane = clamp((H - above - below) / (2 * H * settle), -.12, .18);
+    return {...cue, zoom: [1 - Math.max(.54, zoom), cue.zoom[1]], deskCrane: crane};
   }
   const fieldAt = (x) =>
     score.fields.reduce(
@@ -790,7 +840,7 @@
     if (item.kind === "date") {
       element.append(make("i", "", item.title));
     } else if (item.kind === "photo") {
-      data = page.images[item.index];
+      data = bodyFrameFor(page.images[item.index]);
       image = make("img");
       image.alt = data.alt || page.title;
       image.draggable = false;
@@ -849,18 +899,71 @@
     };
   });
   const textNodes = nodes.filter((node) => node.item.kind === "words");
+  const actPrints = new Map(nodes.filter(n => n.image && n.item.index === 0 &&
+    chapters.some(chapter => chapter.page === n.item.page)).map(n => [n.item.page, n.element]));
+  let liftedPrint = null, readingStock = "";
   const impressions = score.impressions.map(({ x, src, composition }) => {
     const el = make("img", "impression " + composition);
     el.alt = "";
     el.decoding = "async";
     world.insertBefore(el, world.querySelector(".item"));
-    return { el, x, src };
+    return { el, x, src, spot: composition.startsWith("spot "), depth: "" };
   });
+  // The grain is optically behind the folio. Only these feathered imprints
+  // lag slightly within the common camera, never the lead photos or the car.
+  function paintEditorialDepth(handoff, inkAt) {
+    const print = handoff ? actPrints.get(handoff.chapter.page) : null;
+    if (liftedPrint !== print) {
+      liftedPrint?.classList.remove("folio-raised");
+      liftedPrint?.style.removeProperty("--print-lift");
+      print?.classList.add("folio-raised");
+      liftedPrint = print;
+    }
+    if (print) print.style.setProperty("--print-lift", handoff.lift.toFixed(3));
+    const onReading = !openingVisit && !pullback && cam > origin && limit - cam > W * 1.5;
+    const enabled = onReading && !motion.matches;
+    // The existing reserved scrollbar gutter wears the same stock, without
+    // resizing either canvas or affecting the cover, Collection or final run.
+    const stock = onReading ? inkAt(W - 1, H * .50).paper : "";
+    if (stock !== readingStock) {
+      const root = document.documentElement;
+      if (stock) root.style.setProperty("--reading-stock", stock);
+      else root.style.removeProperty("--reading-stock");
+      if (Boolean(stock) !== Boolean(readingStock)) root.toggleAttribute("data-reading-stock", Boolean(stock));
+      readingStock = stock;
+    }
+    const readingInset = W * (small ? .045 : .15);
+    for (const impression of impressions) {
+      const { el, x, src, spot } = impression;
+      const station = pixel(x);
+      const distance = Math.abs(station - cam);
+      el.style.visibility = distance < W * 2.1 ? "" : "hidden";
+      if (distance < W * 2.1) {
+        if (!el.hasAttribute("src")) el.src = src;
+      } else if (distance > W * 4 && el.hasAttribute("src")) {
+        el.removeAttribute("src");
+      }
+      // Keep small registration marks pinned; the large ghost prints alone
+      // belong to the deeper plane. The distance curve has no idle motion.
+      const u = (cam + readingInset - station) / W;
+      const onSheet = enabled && !spot ? smooth(clamp(1 - Math.abs(u) / 1.28, 0, 1)) : 0;
+      const root = u * onSheet * W * (small ? .090 : .123);
+      const drift = onSheet ? `translate(${root.toFixed(2)}px,${(root * -.32).toFixed(2)}px)` : "";
+      if (drift !== impression.depth) {
+        if (drift) el.style.setProperty("--impression-drift", drift);
+        else el.style.removeProperty("--impression-drift");
+        impression.depth = drift;
+      }
+    }
+  }
   // Park each photograph in an unused slot on the same continuous canvas.
   // All mounts share one affine projection: disjoint world rectangles remain
   // disjoint at every scroll position, including where the route doubles back.
-  function placePrints() {
-    const padX=W*(small?.041:.046), padY=H*.088, floor=H*.905;
+  function placePrints(textTop, textBottom) {
+    // The photograph has to fit in the actual clear reading area, including
+    // the fixed navigation, short displays and the chapter lens.
+    const padX=W*(small?.041:.046);
+    const padY=Math.max(H*.088,textTop+4), floor=Math.min(H*.905,textBottom-4);
     const air=Math.max(8,Math.min(W,H)*.020);
     const intersects=(x,y,w,h,r)=>x<r.x+r.w+air&&x+w>r.x-air&&y<r.y+r.h+air&&y+h>r.y-air;
     const reserved=textNodes.map(n=>{
@@ -873,17 +976,19 @@
     const frameAt=(station,preferred)=>{
       const park=clamp(station-W*(small?.045:.15),W*.84,limit-W*.28);
       const m=camera.mount(park+W*(small?.045:.15));
-      return {park,x:m.x+park,y:m.y,shift:Math.abs(station-preferred)/W};
+      const lens=chapterLensAt(park,null),anchor=carAnchor(park);
+      const projection=lens&&camera.frame(park+anchor,anchor,0,lens);
+      return {park,x:m.x+park,y:m.y,shift:Math.abs(station-preferred)/W,projection};
     };
     const ordered=[...shots].sort((a,b)=>(isAct(b)-isAct(a))||(isLead(b)-isLead(a))||a.item.x-b.item.x);
     for (const n of ordered) {
       const e=n.element,photo=n.image;
-      const [a,b,c,d]=n.data.box;
-      const aspect=(c-a)/(d-b);
+      const aspect = photoAspect(n.data);
       const lead=isLead(n), act=isAct(n), portrait=aspect<1.0;
       const baseX=n.mount.x+n.left, baseY=n.mount.y+e.offsetTop;
       const desired=lead?n.station:pixel(n.item.x);
-      const xCap=small?.91:act?.58:lead?.64:.54;
+      const sideBySide = act && (n.item.page === 8 || n.item.page === 24);
+      const xCap=small?.91:sideBySide?.408:act?.58:lead?.64:.54;
       const yCap=small?(portrait?.49:.37):act?(portrait?.60:.54):(portrait?.56:.47);
       const preferredW=Math.min(W*xCap,H*yCap*aspect);
       const note=n.item.caption ? (small ? 20 : 22) : 0;
@@ -909,6 +1014,11 @@
           const uniqX=[...new Set(xs.map(z=>clamp(z,xl,xr)))],uniqY=[...new Set(ys.map(z=>clamp(z,yt,yb)))];
           for(const x of uniqX) for(const y of uniqY){
             if(near.some(r=>intersects(x,y,w,h,r)))continue;
+            if(f.projection && [[x,y],[x+w,y],[x+w,y+h],[x,y+h]].some(([px,py])=>{
+              const point=f.projection.project({x:px,y:py});
+              return point.x<padX*.52||point.x>W-padX*.52||
+                point.y<padY||point.y>floor;
+            })) continue;
             const side=n.item.lane==="upper"?0.28:.60;
             const ask=act?3:lead?.67:.51;
             const cost=(1-scale)*13+f.shift*ask+
@@ -978,7 +1088,7 @@
         let x = margin, y, power;
         const openSide=act.page===8||act.page===24;
         if(data){
-          const [x0,y0,x1,y1]=data.box,aspect=(x1-x0)/(y1-y0);
+          const aspect = photoAspect(data);
           x=small?W*.05:W*(openSide?.53:.39);
           y=H*(small?.36:openSide?.22:.325);
           power=Math.min(W*(small?.91:.58),H*(small?.49:.60)*aspect);
@@ -1044,8 +1154,7 @@
         H * (node.crosses ? -0.05 : data ? 0.025 : small ? 0.06 : 0.068);
       const edge = clamp(midY + (upper ? -gap : gap), textTop, textBottom);
       if (data) {
-        const [x0, y0, x1, y1] = data.box,
-          aspect = (x1 - x0) / (y1 - y0);
+        const aspect = photoAspect(data);
         const room = upper ? edge - textTop : textBottom - edge;
         const h = Math.min(
           width / aspect,
@@ -1110,7 +1219,8 @@
       };
       node.element.style.translate = mount.x+"px "+mount.y+"px";
     }
-    placePrints();
+    placePrints(textTop, textBottom);
+    fittedMonaco = fitMonacoHandoff();
     for (const imprint of impressions) {
       const mount = camera.mount(pixel(imprint.x));
       imprint.el.style.translate = mount.x+"px "+mount.y+"px";
@@ -1148,79 +1258,126 @@
     arrivalZoom = 0;
   const caption = $("#lap-caption");
   const finishMemory = $("#finish-memory");
-  const memoryShots = [...finishMemory.querySelectorAll("img")];
-  // All memories are deposited on the same stock behind the car. In the
-  // middle the intervals contract gently, then the podium has room to settle.
-  const memoryScore = [
-    {t: .00, x:  2.2, y: -3.0, tilt: -.007, alpha: .64},
-    {t: .15, x: -1.2, y: -4.1, tilt:  .004, alpha: .61},
-    {t: .27, x:  3.0, y: -2.2, tilt: -.004, alpha: .61},
-    {t: .38, x: -3.0, y: -4.2, tilt:  .003, alpha: .63},
-    {t: .48, x:  1.3, y: -2.6, tilt: -.005, alpha: .59},
-    {t: .57, x:  2.7, y: -3.6, tilt:  .006, alpha: .62},
-    {t: .67, x:  2.0, y: -1.8, tilt:  .000, alpha: .60},
-  ];
-  const finishDuration = 8100;
-  let memoryRequested = 0;
-  let printed = new Set();
+  // The elapsed beats, camera opening, etched line and paper tint all use
+  // the same flag-arrival clock. The last two shots breathe after the sprint.
+  const memoryShots = [...finishMemory.querySelectorAll("img")].map(img => {
+    const [ms, x, y, tilt, gain] = img.dataset.beat.split(" ").filter(Boolean).map(Number);
+    img.style.setProperty("--plate-gain", gain);
+    return { img, ms, x, y, tilt, state: "idle" };
+  });
+  const plateau = memoryShots.length - 1;
+  const release = memoryShots[plateau].ms;
+  const finishDuration = release + 1100;
+  const finishCue = (from, to) =>
+    clamp((pullback * finishDuration - from) / (to - from), 0, 1);
+  let memoryInFlight = 0, memoryFront = -1, memoryFrom = -1,
+    memoryCrossAt = 0, memoryCrossSpan = 0, memoryProgress = -1;
+  let printed = [];
 
   function requestFinishMemories() {
-    const mode = motion.matches ? 1 : 2;
-    if (memoryRequested >= mode) return;
-    memoryRequested = mode;
-    const quality = Math.min(W, H * 1.8) * devicePixelRatio > 1450 ? "full" : "compact";
-    const load = img => {
-      if (img.hasAttribute("src")) return;
+    // Use an edited mobile encode instead of sourcing full-size album images.
+    // The first two shots and the resting plate have priority on a cold visit.
+    const quality = W * Math.min(devicePixelRatio, 1.65) > 850 ? "wide" : "compact";
+    const preferred = motion.matches ? [memoryShots[plateau]]
+      : [memoryShots[0], memoryShots[1], memoryShots[plateau], ...memoryShots.slice(2, plateau)];
+    for (const plate of preferred) {
+      if (memoryInFlight >= 4) break;
+      if (plate.state !== "idle") continue;
+      const { img } = plate;
+      plate.state = "loading";
+      memoryInFlight++;
+      img.fetchPriority = plate === memoryShots[0] || plate === memoryShots[1] ||
+        plate === memoryShots[plateau] ? "high" : "auto";
       img.src = img.dataset[quality];
-      img.decode().then(requestPaint, () => {});
-    };
-    if (mode === 1) load(memoryShots.at(-1));
-    else memoryShots.forEach(load);
+      const settle = ready => {
+        plate.state = ready ? "ready" : "failed";
+        memoryInFlight--;
+        if (reelVisit || (mode === "route" && cam > limit - W * 5.5))
+          requestFinishMemories();
+        requestPaint();
+      };
+      img.decode().then(() => settle(true), () => settle(false));
+    }
   }
 
-  function paintFinishMemories() {
-    if (reelVisit || cam > limit - W * 4.5) requestFinishMemories();
+  function resetFinishMemories() {
+    for (const i of printed) {
+      memoryShots[i].img.removeAttribute("data-print");
+      memoryShots[i].img.style.opacity = "0";
+    }
+    printed = [];
+    memoryFront = memoryFrom = -1;
+    memoryCrossAt = memoryCrossSpan = 0;
+    memoryProgress = -1;
+  }
+
+  function paintFinishMemories(time) {
+    if (reelVisit || cam > limit - W * 5.5) requestFinishMemories();
     const p = pullback;
+    const elapsed = p * finishDuration;
+    // Stay off the whole montage on an unqualified End shortcut.
     const allowed = p > 0 && (reelVisit || finished || frontier > .995);
-    const index = memoryScore.findLastIndex(shot => shot.t <= p);
-    const take = Math.max(0, index);
-    const blend = take === 0 ? 1 : smooth(clamp((p - memoryScore[take].t) / .059, 0, 1));
-    const envelope = smooth(clamp(p / .099, 0, 1));
-    const leave = smooth(clamp((p - .705) / .295, 0, 1));
-    const retained = .23;
-    const layers = new Map();
-    if (allowed) {
-      if (take > 0 && blend < .999 && loaded(memoryShots[take-1])) layers.set(take-1, 1-blend);
-      if (loaded(memoryShots[take])) layers.set(take, !layers.size ? 1 : blend);
-      else if (layers.size) layers.set(take-1, 1);
-      else {
-        // No flash to a blank panel on a slow connection. Retain the most
-        // recent decoded plate; if none loaded, continue to the map normally.
-        for (let i=take-1; i>=0; i--) if (loaded(memoryShots[i])) {
-          layers.set(i, 1);
-          break;
-        }
-      }
-    }
-    for (const i of printed) if (!layers.has(i)) memoryShots[i].style.opacity = "0";
-    for (const [i, weight] of layers) {
-      const shot = memoryScore[i], img = memoryShots[i];
-      const next = memoryScore[i+1]?.t ?? 1;
-      const t = motion.matches ? 1 : clamp((p-shot.t)/(next-shot.t+.045),0,1);
-      const drift = smooth(t);
-      const x = shot.x + (2 * (i % 2) - 1) * drift * .9;
-      const y = shot.y - drift * 1.5;
-      const k = 1.013 + .034 * drift;
-      const ending = i === memoryShots.length - 1;
-      const tone = (ending ? mix(shot.alpha,retained,leave) : shot.alpha * (1-leave)) * envelope;
-      img.style.opacity = String(tone * weight);
-      img.style.transform = `translate3d(${-50 + x}%,${-50 + y}%,0) scale(${k}) rotate(${shot.tilt}rad)`;
-    }
-    printed = new Set(layers.keys());
-    finishMemory.hidden = !allowed || !layers.size;
-    if (!finishMemory.hidden) finishMemory.dataset.shot = memoryShots[[...layers.keys()].at(-1)].dataset.shot;
-    else delete finishMemory.dataset.shot;
     view.classList.toggle("finish-memory-live", allowed);
+    if (!allowed) {
+      resetFinishMemories();
+      finishMemory.hidden = true;
+      delete finishMemory.dataset.shot;
+      return false;
+    }
+    // Reversing away from the gate clears an outstanding dissolve. On the
+    // actual run-in and on direct replays the clock stays strictly monotonic.
+    if (elapsed + 4 < memoryProgress) resetFinishMemories();
+    memoryProgress = elapsed;
+    const take = motion.matches ? plateau : memoryShots.findLastIndex(plate => plate.ms <= elapsed);
+    const mixAt = () => memoryCrossSpan
+      ? smooth(clamp((time - memoryCrossAt) / memoryCrossSpan, 0, 1)) : 1;
+    let weight = mixAt();
+    if (weight >= .999) memoryFrom = -1;
+    const ready = memoryShots[take].state === "ready";
+    if (motion.matches) {
+      memoryFront = ready ? plateau : -1;
+      memoryFrom = -1;
+      weight = 1;
+    } else if (take !== memoryFront && ready && memoryFrom < 0) {
+      memoryFrom = memoryFront;
+      memoryFront = take;
+      memoryCrossAt = time;
+      const interval = (memoryShots[take+1]?.ms ?? finishDuration) - memoryShots[take].ms;
+      memoryCrossSpan = memoryFrom >= 0 ? clamp(interval * .54, 122, 248) : 0;
+      weight = mixAt();
+    } else if (memoryFront < 0 && take > 0) {
+      // The first eligible frame might have missed its cue on a cold visit.
+      // Hold the latest actual print, never replace it with a blank plate.
+      memoryFront = memoryShots.findLastIndex((plate, i) => i < take && plate.state === "ready");
+    }
+    const layers = [];
+    if (memoryFrom >= 0 && weight < 1) layers.push([memoryFrom, 1-weight]);
+    if (memoryFront >= 0) layers.push([memoryFront, weight]);
+    for (const i of printed) if (!layers.some(layer => layer[0] === i)) {
+      memoryShots[i].img.removeAttribute("data-print");
+      memoryShots[i].img.style.opacity = "0";
+    }
+    const envelope = smooth(finishCue(0, 450));
+    const tail = smooth(finishCue(release - 1250, finishDuration - 90));
+    const luminance = mix(.64, .23, tail) * envelope;
+    for (const [i, opacity] of layers) {
+      const { img, ms, x, y, tilt } = memoryShots[i];
+      const next = memoryShots[i+1]?.ms ?? finishDuration;
+      const drift = i === plateau ? 1 : smooth(clamp((elapsed-ms)/(next-ms+180),0,1));
+      const dx = x + (i === plateau ? 0 : (i % 2 ? .63 : -.63) * drift);
+      const dy = y - (i === plateau ? 0 : .78 * drift);
+      const scale = i === plateau ? 1.047 : 1.018 + .023 * drift;
+      img.toggleAttribute("data-print", true);
+      img.style.opacity = String(luminance * opacity);
+      img.style.transform = `translate3d(${-50 + dx}%,${-50 + dy}%,0) scale(${scale}) rotate(${tilt}rad)`;
+    }
+    printed = layers.map(layer => layer[0]);
+    finishMemory.hidden = !layers.length;
+    if (memoryFront >= 0) finishMemory.dataset.shot = memoryShots[memoryFront].img.dataset.shot;
+    else delete finishMemory.dataset.shot;
+    // When the final image decodes after the clock, finish the dissolve rather
+    // than snapping to a new watermark or leaving a stale intermediate.
+    return memoryFrom >= 0 && weight < .999;
   }
 
   function setShot(time, anchor) {
@@ -1230,7 +1387,7 @@
         arrivalTime = time;
         arrivalZoom = pullback;
       }
-      const elapsed = clamp((time - arrivalTime - 260) / finishDuration, 0, 1);
+      const elapsed = clamp((time - arrivalTime - 145) / finishDuration, 0, 1);
       pullback = motion.matches ? 1 : mix(arrivalZoom, 1, elapsed);
     } else {
       arrivalTime = null;
@@ -1238,10 +1395,10 @@
         ? 0
         : Math.min(pullback, smooth(clamp(1 - (limit - cam) / (W * 0.84), 0, 1)));
     }
-    // Hold the car at the finish for the first memories. Only then draw
-    // back from the same camera, easing out smoothly into the whole circuit.
-    const reveal = clamp((pullback - .245) / .755, 0, 1);
-    const optic = smooth(reveal);
+    // Open the lens under the first print. The camera's zoom is logarithmic,
+    // so the circuit must start fitting early enough to read behind the reel.
+    const reveal = finishCue(285, release + 390);
+    const optic = mix(1 - (1 - reveal) ** 2.18, smooth(reveal), .23);
     shot = camera.frame(cam + anchor, anchor, optic, chapterHandoff());
     return atFlag && pullback < 1;
   }
@@ -1256,7 +1413,7 @@
         departure,
       ),
       small ? 15 : 20,
-      pullback,
+      smooth(finishCue(315, release + 390)),
     );
     const x = cam === 0 ? coverPose.x : shot.ax;
     const y = cam === 0 ? coverPose.y : shot.ay;
@@ -1283,8 +1440,7 @@
     return light + [0.2126, 0.7152, 0.0722][i] * (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
   }, 0);
   const contrastWith = (first, second) => (Math.max(first, second) + .05) / (Math.min(first, second) + .05);
-  function paintPaper() {
-    const handoff=chapterHandoff();
+  function paintPaper(handoff) {
     if(handoff){
       const newer=fieldAt(handoff.chapter.x);
       const older=score.fields[score.fields.indexOf(newer)-1];
@@ -1317,8 +1473,8 @@
     if (runIn || pullback) {
       const field = score.fields.at(-1);
       const charcoal = [23, 26, 30], red = [174, 18, 34];
-      const tone = smooth(clamp((pullback - .69) / .31, 0, 1));
-      const lift = smooth(clamp(pullback / .18, 0, 1));
+      const tone = smooth(finishCue(5300, finishDuration - 80));
+      const lift = smooth(finishCue(0, 1140));
       const start = rgb(field.paper);
       const stock = charcoal.map((c, i) => mix(start[i], c, Math.max(lift, .72 * runIn)));
       const paint = red.map((c, i) => Math.round(mix(stock[i], c, tone)));
@@ -1352,36 +1508,42 @@
     const { distance, zoom, at, path, reveal } = shot;
     track.clearRect(0, 0, W, H);
     const radius = (Math.hypot(W, H) * 1.5) / zoom;
-    const begin = reveal
-      ? camera.gate
-      : Math.max(camera.dock.x, distance - radius);
-    const end = reveal
-      ? camera.finish
-      : Math.min(camera.finish, distance + radius);
+    const begin = Math.max(camera.dock.x, distance - radius);
+    const end = Math.min(camera.finish, distance + radius);
     track.lineCap = "round";
     track.lineJoin = "round";
     const arrivalInk = smooth(clamp(cam / (W * 0.09), 0, 1));
-    if (reveal > 0) {
-      track.globalAlpha = 0.26 * reveal;
-      track.lineWidth = 4.5;
-      track.strokeStyle = "#f67b70";
-      path(track, begin, end);
-    }
+    const mapBlend = smooth(finishCue(285, 1360));
+    const traceBeat = finishCue(250, release + 315);
+    const trace = mix(traceBeat, smooth(traceBeat), .24);
+    const traced = mix(camera.gate, camera.finish, trace);
     function stroke(a, b, ink, past) {
       if (b <= a) return;
       track.strokeStyle = ink;
-      track.globalAlpha = arrivalInk * (past ? 0.88 : 0.43);
+      track.globalAlpha = arrivalInk * (1 - mapBlend) * (past ? 0.88 : 0.43);
       track.lineWidth = past ? 1.55 + reveal * 0.65 : 1.05;
       track.setLineDash(past ? [] : [2, 5]);
       track.lineDashOffset = -(a % 7);
       path(track, a, b);
     }
-    if (reveal) {
-      const tint = smooth(clamp(reveal / 0.8, 0, 1));
-      const ink = `rgb(255,${Math.round(mix(142, 232, tint))},${Math.round(mix(126, 214, tint))})`;
-      stroke(begin, end, ink, true);
+    if (mapBlend > 0) {
+      // A faint proof of the whole shape sits under the bright, advancing
+      // pencil. Both are the very same surveyed centreline as the read.
+      track.globalAlpha = .29 * mapBlend;
+      track.lineWidth = 1.1;
+      track.strokeStyle = "#f9b6a4";
+      path(track, camera.gate, camera.finish);
+      track.globalAlpha = .29 * mapBlend;
+      track.lineWidth = 4.6;
+      track.strokeStyle = "#f67b70";
+      path(track, camera.gate, traced);
+      const tint = smooth(finishCue(990, 8500));
+      track.globalAlpha = mapBlend * .92;
+      track.lineWidth = 1.75 + reveal * .5;
+      track.strokeStyle = `rgb(255,${Math.round(mix(161, 232, tint))},${Math.round(mix(137, 214, tint))})`;
+      path(track, camera.gate, traced);
     }
-    else
+    if (mapBlend < 1)
       score.fields.forEach((f, i) => {
         const a = Math.max(begin, i ? pixel(f.x) : begin);
         const b = Math.min(
@@ -1394,7 +1556,7 @@
     track.setLineDash([]);
     // Both edges follow the same local normal at every block boundary.
     // The stripe changes sides with the signed curvature, including at chicanes.
-    if (reveal < 0.72) {
+    if (mapBlend < 1) {
       track.lineCap = "butt";
       for (const kerb of camera.kerbs) {
         if (kerb.end < begin || kerb.start > end) continue;
@@ -1414,14 +1576,14 @@
           track.lineTo(...edge(d + step * 0.96));
           track.lineWidth = (small ? 3.2 : 4) * zoom;
           track.strokeStyle = i % 2 ? ink.accent : ink.ink;
-          track.globalAlpha = (i % 2 ? 0.85 : 0.47) * (1 - reveal);
+          track.globalAlpha = (i % 2 ? 0.85 : 0.47) * (1 - mapBlend);
           track.stroke();
         }
       }
       track.lineCap = "round";
     }
     // The flag line is visible before the camera pulls away.
-    if (!reveal && end >= camera.finish) {
+    if (mapBlend < 1 && end >= camera.finish) {
       const p = at(camera.finish);
       track.save();
       track.translate(p.x, p.y);
@@ -1429,19 +1591,21 @@
       for (let row = 0; row < 8; row++) {
         for (let col = 0; col < 2; col++) {
           track.fillStyle = (row + col) % 2 ? "#f1e6d8" : "#26242b";
-          track.globalAlpha = 0.82;
+          track.globalAlpha = 0.82 * (1 - mapBlend);
           track.fillRect((col - 1) * 3, (row - 4) * 3, 3, 3);
         }
       }
       track.restore();
     }
-    if (reveal > 0.58) {
-      track.globalAlpha = smooth(clamp((reveal - 0.58) / 0.42, 0, 1));
+    if (reveal > 0.52) {
+      const detail = smooth(clamp((reveal - 0.52) / 0.4, 0, 1));
       track.strokeStyle = "#f5ede3";
       track.lineWidth = 1.5;
       for (const t of [0.19, 0.66]) {
+        if (trace <= t) continue;
         const d = camera.gate + t * (camera.finish - camera.gate),
           p = at(d);
+        track.globalAlpha = detail * smooth(clamp((trace - t) / .08, 0, 1));
         track.save();
         track.translate(p.x, p.y);
         track.rotate(shot.bearing(d));
@@ -1453,6 +1617,7 @@
         track.restore();
       }
       const p = at(camera.finish);
+      track.globalAlpha = detail * smooth(finishCue(release - 480, release + 500));
       track.save();
       track.translate(p.x, p.y);
       track.rotate(shot.bearing(camera.finish));
@@ -1461,7 +1626,7 @@
       track.lineTo(0, 10);
       track.stroke();
       track.restore();
-      track.globalAlpha = smooth(clamp((reveal - 0.88) / 0.12, 0, 1));
+      track.globalAlpha = smooth(finishCue(release, finishDuration - 60));
       track.fillStyle = "#e3d9ce";
       track.font = "12px system-ui,sans-serif";
       track.fillText("Hamilton Straight", p.x + 8, p.y - 12);
@@ -1497,7 +1662,8 @@
     const anchor = carAnchor();
     const animatingFinish = setShot(time, anchor);
     const activeChapterLabel=chapterLabel();
-    const inkAt = paintPaper();
+    const handoff = chapterHandoff();
+    const inkAt = paintPaper(handoff);
     const field = pullback
       ? score.fields.at(-1)
       : inkAt(W * 0.15, H * 0.94);
@@ -1516,8 +1682,8 @@
       mastInk = rightInk;
       mast.style.setProperty("--mast-ink", rightInk);
     }
-    paintFinishMemories();
-    const sceneAlpha = 1 - smooth(clamp(pullback / .16, 0, 1));
+    const memoryStillDissolving = paintFinishMemories(time);
+    const sceneAlpha = 1 - smooth(finishCue(0, 1360));
     world.style.opacity = foreground.style.opacity = String(sceneAlpha);
     foreground.inert = world.inert = sceneAlpha < 0.05;
     pit.style.transform = "translate3d(" + -cam + "px,0,0)";
@@ -1529,14 +1695,7 @@
     const visibleLeft = cam - W * 1.1,
       visibleRight = cam + W * 2.1;
     world.style.transform = foreground.style.transform = shot.cssMatrix;
-    for (const { el, x, src } of impressions) {
-      const distance = Math.abs(pixel(x) - cam);
-      el.style.visibility = distance < W * 2.1 ? "" : "hidden";
-      if (distance < W * 2.1) {
-        if (!el.hasAttribute("src")) el.src = src;
-      } else if (distance > W * 4 && el.hasAttribute("src"))
-        el.removeAttribute("src");
-    }
+    paintEditorialDepth(handoff, inkAt);
     nodes.forEach((n) => {
       const nearby =
         (n.image ? n.photoPark!==null&&n.photoPark>cam-W*1.75&&n.photoPark<cam+W*2.1 :
@@ -1606,7 +1765,7 @@
     paintTrack();
     drawVehicle(anchor);
     current = currentMark();
-    const where = pullback > .80 ? "Silverstone · British Grand Prix" : reelVisit ? "The final camera" :
+    const where = pullback >= release / finishDuration ? "Silverstone · British Grand Prix" : reelVisit ? "The final camera" :
       cam < W * 0.54 ? "Personal edition" : activeChapterLabel ? activeChapterLabel + " / " + current.name : current.name;
     if (where !== lastActive) {
       $("#location").textContent = where;
@@ -1618,9 +1777,10 @@
     // A deep link or End key can visit the finish without completing the first drive.
     pendingLanding = false;
     const qualified = reelVisit || finished || frontier > 0.995;
-    caption.hidden = pullback < 0.77;
-    caption.style.opacity = String(smooth(clamp((pullback - 0.77) / 0.23, 0, 1)));
-    view.classList.toggle("lap-revealed", pullback > 0.85);
+    const captionInk = smooth(finishCue(release - 420, finishDuration - 100));
+    caption.hidden = captionInk === 0;
+    caption.style.opacity = String(captionInk);
+    view.classList.toggle("lap-revealed", pullback * finishDuration > release - 380);
     ending.hidden = cam < limit - 2 || (qualified && pullback < 0.995);
     ending.style.color = score.fields.at(-1).ink;
     if (!ending.hidden) {
@@ -1633,7 +1793,7 @@
       ending.firstChild.textContent = finishLabel + " ";
     lastPosition = cam / limit;
     writeSoon();
-    if (goingTo !== null || animatingFinish || followingInput) requestPaint();
+    if (goingTo !== null || animatingFinish || memoryStillDissolving || followingInput) requestPaint();
   }
   function requestPaint() {
     if (!raf && mode === "route") raf = requestAnimationFrame(paint);
@@ -1706,9 +1866,10 @@
     return symbol;
   }
   function photosFor(page) {
-    return page.images.map(photo => ({
+    return page.images.map(bodyFrameFor).map(photo => ({
       src: photo.src, alt: photo.alt || page.title,
-      source: "spreads.html#p" + page.n, credit: "Original page " + page.n,
+      source: photo.source ?? "spreads.html#p" + page.n,
+      credit: photo.source ? "Original photo source" : "Original page " + page.n,
     }));
   }
   function passageHash(p) {
@@ -2131,6 +2292,7 @@
       openingVisit=false;
       pullback=0;
       arrivalTime=null;
+      resetFinishMemories();
       showRoute(1);
       return;
     }

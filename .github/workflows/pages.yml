@@ -34,7 +34,12 @@ jobs:
           unzip -q season-site.zip -d site
           if [[ "$tag" == "silverstone-finish-79155cf" ]]; then
             git apply --directory=site chapters/index.patch
-            cp chapters/{line.js,lap-camera.js,chapters.css} site/
+            cp chapters/chapters.css chapters/lap-camera.js chapters/line.js site/
+            mkdir -p site/assets/full-frame
+            find chapters/assets/full-frame -maxdepth 1 -type f -exec cp -- {} site/assets/full-frame/ \;
+            mkdir -p site/assets/reel
+            find chapters/assets/reel -maxdepth 1 -type f -exec cp -- {} site/assets/reel/ \;
+            cp chapters/assets/sequence/body-frames.js site/assets/sequence/body-frames.js
           fi
           test -f site/index.html
           test -f site/LICENSE
