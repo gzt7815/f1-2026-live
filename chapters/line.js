@@ -21,9 +21,7 @@
   const shelf = $("#shelf");
   const panels = $("#collection-panels");
   const passageReturn = $("#passage-return");
-  const collectionTabs = new Map(
-    [...$("#shelves").querySelectorAll("a")].map((a) => [a.hash, a]),
-  );
+  const collectionTabs = new Map([...$("#shelves").querySelectorAll("a")].map(a => [a.hash, a]));
   const showPanel = window.createCollectionPanels(panels, visitPanelItem);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const mix = (a, b, t) => a + (b - a) * t;
@@ -64,7 +62,9 @@
     goingTo = null,
     travelPosition = 0,
     lastFrame = 0;
-  let openingVisit = true;
+  let openingVisit = true, reelVisit = false, snapCamera = true;
+  let chapterMark = null;
+  const chapterFlash = $(".chapter-flash");
   let activeHash = location.hash;
   const make = (tag, cls, text) => {
     const node = document.createElement(tag);
@@ -74,7 +74,7 @@
   };
   view.addEventListener("click", (e) => {
     if (
-      e.target.closest("button,a,#track-controls,#finish-plates") ||
+      e.target.closest("button,a,#track-controls") ||
       document.querySelector("dialog[open]") ||
       e.detail === 0 ||
       cam < W * 0.48 ||
@@ -85,6 +85,26 @@
   });
   let lastGesture = -Infinity;
   const byPage = (n) => pages[n - 1];
+  const chapters = score.marks.filter(m => [8, 17, 24, 33].includes(m.page));
+  const chapterNumeral = ["01", "02", "03", "04"];
+  function showChapter() {
+    const reading = cam + W * (small ? .045 : .15);
+    const current = chapters.findLast(m => pixel(m.x) <= reading);
+    const nearest = motion.matches || pullback || openingVisit
+      ? null : chapters.find(m => Math.abs(pixel(m.x) - reading) < W * .38);
+    if (nearest !== chapterMark) {
+      chapterMark = nearest;
+      chapterFlash.hidden = !nearest;
+      view.classList.toggle("chapter-crossing",Boolean(nearest));
+      if (nearest) chapterFlash.firstElementChild.textContent = chapterNumeral[chapters.indexOf(nearest)];
+    }
+    if (nearest) {
+      const t=clamp((reading-pixel(nearest.x))/(W*.76)+.5,0,1);
+      chapterFlash.style.setProperty("--chapter-in", String(smooth(clamp(t/.32,0,1)) * (1-smooth(clamp((t-.68)/.32,0,1)))));
+      chapterFlash.style.setProperty("--chapter-progress", String(smooth(t)));
+    }
+    return current ? "Act " + ["I","II","III","IV"][chapters.indexOf(current)] : null;
+  }
   const fieldAt = (x) =>
     score.fields.reduce(
       (field, next) => (next.x <= x ? next : field),
@@ -102,37 +122,17 @@
       }
     } catch {}
     // Viewing the title sequence is independent of the reader's bookmark.
-    if (
-      mode === "route" &&
-      !openingVisit &&
-      activeHash !== "#finish" &&
-      limit &&
-      location.hash === activeHash &&
-      history.state?.passageReturn !== "line"
-    ) {
+    if (mode === "route" && !openingVisit && !reelVisit && limit && location.hash === activeHash &&
+        history.state?.passageReturn !== "line") {
       if (history.state?.linePosition !== lastPosition) {
         try {
-          history.replaceState(
-            {
-              ...history.state,
-              linePosition: lastPosition,
-              lineHash: activeHash,
-            },
-            "",
-          );
+          history.replaceState({ ...history.state, linePosition: lastPosition, lineHash: activeHash }, "");
         } catch {}
       }
-      saved = {
-        ...saved,
-        position: lastPosition,
-        page: currentMark(lastPosition * limit).page,
-        at: location.hash,
-      };
+      saved = { ...saved, position: lastPosition, page: currentMark(lastPosition * limit).page, at: location.hash };
     }
     Object.assign(saved, { car: selected, frontier, finished });
-    try {
-      localStorage.setItem(key, JSON.stringify(saved));
-    } catch {}
+    try { localStorage.setItem(key, JSON.stringify(saved)); } catch {}
   }
   function writeSoon() {
     if (!writeTimer) writeTimer = setTimeout(save, 150);
@@ -180,11 +180,9 @@
     return clamp(pixel(mark.x) - W * (small ? 0.045 : 0.15), 0, limit);
   }
   function currentMark(position = cam) {
+    const x = (position + carAnchor(position) - origin) / U;
     return score.marks.reduce(
-      (a, b) =>
-        Math.abs(coordFor(b) - position) < Math.abs(coordFor(a) - position)
-          ? b
-          : a,
+      (a, b) => (b.x <= x + 0.09 ? b : a),
       score.marks[0],
     );
   }
@@ -273,342 +271,70 @@
     world.insertBefore(el, world.querySelector(".item"));
     return { el, x, src };
   });
-  // Work in the original lap coordinates. Register each print to its bend using
-  // the actual eye and vehicle position, including the camera's corner lead.
-  const stops = [];
-  const ratios = {
-    3: [2.31993],
-    4: [1.31148, 1.31148],
-    5: [1.5, 1.5003],
-    6: [2.46992, 4.27855, 2.47051],
-    7: [2.84926, 2.47343, 2.31674, 2.74194, 2.52392],
-    8: [0.80975],
-    9: [2.61053, 1.77143],
-    10: [0.83491],
-    11: [0.78105, 2.28151],
-    12: [2.61053, 1.77143],
-    13: [2.22422],
-    14: [2.61053, 1.77143],
-    15: [1.59178, 1.8384],
-    16: [0.78092, 2.04283],
-    17: [2.40077],
-    18: [0.78107, 1.73305],
-    19: [2.61053, 1.77143],
-    20: [0.78092, 2.08403],
-    21: [1.5746, 0.87159],
-    22: [2.61053, 1.77143],
-    23: [1.59178, 1.8384],
-    24: [0.80938],
-    25: [2.61053, 1.77143],
-    26: [0.78092, 2.5332],
-    27: [2.61053, 1.77143],
-    28: [0.78092, 1.73305],
-    29: [2.61053, 1.77143],
-    30: [2.61053, 1.77143],
-    31: [0.78118, 2.33302],
-    32: [2.14226, 2.31674, 2.27273, 2.52392],
-    33: [2.40077],
-    34: [2.61053, 1.77269],
-    35: [2.61053, 1.77269],
-    36: [1.47707],
-    37: [2.61053, 1.77143],
-    38: [2.34405],
-    39: [1.07023, 1.07023],
-    40: [0.97038, 0.97038, 0.97037],
-    41: [0.78092, 2.2525],
-    42: [2.1584],
-    43: [1.5746, 0.87159],
-    44: [2.61053, 1.77269],
-    45: [2.25455],
-    46: [0.83503],
-    47: [1.80102],
-    48: [0.84853, 0.84827, 0.84823],
-    49: [1.90184],
-  };
-  const unitEase = (t) => smooth(clamp(t, 0, 1));
-  function placePrints(top, bottom) {
-    stops.length = 0;
-    for (const mark of score.marks) {
-      const n = mark.page;
-      const main = { page: n, at: coordFor(mark), items: [] };
-      stops.push(main);
-      // Keep the second Bahrain test and the Mexico radio exchange on the same
-      // lap, at their own positions on the existing score.
-      let extra;
-      if (n === 34 || n === 4 || (n === 40 && small)) {
-        extra = {
-          page: n,
-          at: main.at + U * { 4: 0.71, 34: 1.4, 40: 1.04 }[n],
-          items: [],
-        };
-        stops.push(extra);
-      }
-      for (const node of nodes.filter((a) => a.item.page === n)) {
-        const { item } = node;
-        let group =
-          extra && item.x - mark.x > { 4: 0.45, 34: 0.8, 40: 1.0 }[n]
-            ? extra
-            : main;
-        node.stop = group;
-        node.element.dataset.page = n;
-        group.items.push(node);
-        node.lane = item.lane;
-        if (n === 34 && item.style === "stat") node.lane = "upper";
-        if (n === 40 && small && item.index === 2) {
-          group.items.pop();
-          extra.items.push(node);
-          node.stop = extra;
-        }
-      }
+  // On these two-dimensional spreads a print at the next bend may sit over
+  // the previous stop. Set its mount once, keeping ink and parking places
+  // clear without moving a print relative to the road as the reader drives.
+  function placePrints() {
+    const clearance = W * (small ? 0.075 : 0.038);
+    const reservations = score.marks.map(mark => {
+      const parking = coordFor(mark);
+      const c = camera.roadPoint(parking + carAnchor(parking));
+      return { station: parking, x: c.x - clearance, y: c.y - clearance,
+        w: 2 * clearance, h: 2 * clearance };
+    });
+    for (const n of textNodes) {
+      const e = n.element;
+      const scale = parseFloat(e.style.scale) || 1;
+      const h = e.offsetHeight * scale;
+      const top = n.mount.y + e.offsetTop + (e.style.bottom ? e.offsetHeight - h : 0);
+      reservations.push({ station: n.station, x: n.mount.x + n.left - 4, y: top - 4,
+        w: n.width * scale + 8, h: h + 8 });
     }
-    const edge = W * (small ? 0.058 : 0.073);
-    const gap = clamp(W * 0.023, 10, 36);
-    const span = W - 2 * edge;
-    const carSize = Math.min(W * (small ? 0.19 : 0.102), H * (H < 510 ? 0.135 : 0.19));
-    for (const [k, g] of stops.entries()) {
-      const anchor = carAnchor(g.at),
-        f = camera.frame(g.at + anchor, anchor, 0);
-      const angle = f.bearing(g.at + anchor);
-      const clear =
-        carSize *
-          (0.28 * Math.abs(Math.cos(angle)) +
-            0.51 * Math.abs(Math.sin(angle))) +
-        Math.max(8, H * 0.016);
-      const road = f.ay;
-      g.from = stops[k - 1]?.at ?? 0;
-      g.to = stops[k + 1]?.at ?? limit;
-      g.x = f.project({ x: 0, y: 0 }).x;
-      g.y = f.project({ x: 0, y: 0 }).y;
-      const date = g.items.find((n) => n.item.kind === "date");
-      let head = top;
-      if (date) {
-        date.element.style.left = edge + "px";
-        date.element.style.top = top + "px";
-        date.width = date.element.offsetWidth;
-        date.left = g.at + edge;
-        date.element.style.translate = -g.x + "px " + -g.y + "px";
-        if (date.width) head += date.element.offsetHeight + 8;
+    for (const n of nodes.filter(n => n.image)) {
+      // These mounts already reserve distinct title/photograph lanes.
+      if (chapters.some(m=>m.page===n.item.page)) continue;
+      const w = n.width, h = n.element.offsetHeight;
+      const x = n.mount.x + n.left, y = n.mount.y + n.element.offsetTop;
+      const nearby = reservations.filter(r => Math.abs(r.station - n.station) < W * 2.4 &&
+        r.x + r.w > x - W * 0.55 && r.x < x + w + W * 0.55 &&
+        r.y + r.h > y - H * 0.32 && r.y < y + h + H * 0.32);
+      const overlap = (dx, dy) => nearby.reduce((total, r) => {
+        const width = Math.max(0, Math.min(x + dx + w, r.x + r.w) - Math.max(x + dx, r.x));
+        const height = Math.max(0, Math.min(y + dy + h, r.y + r.h) - Math.max(y + dy, r.y));
+        return total + width * height / Math.min(r.w * r.h, w * h);
+      }, 0);
+      const atStop = n.station - W * (small ? .045 : .15);
+      const screenX = n.left - atStop;
+      const isHero = n.item.index === 0 && Math.abs(n.left - n.station) < W * .66;
+      const padding = W * (small ? .036 : .048);
+      const minX = padding - screenX, maxX = W - padding - screenX - w;
+      const top = n.element.offsetTop;
+      const minY = H * .075 - top, maxY = H * .93 - top - h;
+      const safeX = v => isHero && minX <= maxX ? clamp(v,minX,maxX) : v;
+      const safeY = v => isHero && minY <= maxY ? clamp(v,minY,maxY) : v;
+      let moveX=safeX(0), moveY=safeY(0);
+      const scoreMount = (dx,dy) => {
+        const crop = Math.max(0, H * .065 - top - dy, top + dy + h - H * .945) / h;
+        return 6 * overlap(dx,dy) + Math.hypot(dx/W,dy/H) + crop*2;
+      };
+      let best = scoreMount(moveX,moveY);
+      if (!best) continue;
+      const xs = [0], ys = [0];
+      for (const r of nearby) {
+        xs.push(r.x - x - w - 2, r.x + r.w - x + 2);
+        ys.push(r.y - y - h - 2, r.y + r.h - y + 2);
       }
-      for (const lane of ["upper", "lower"]) {
-        const row = g.items.filter((n) => n.lane === lane);
-        if (!row.length) continue;
-        const upper = lane === "upper";
-        const a = upper ? head : road + clear,
-          b = upper ? road - clear : bottom;
-        const room = Math.max(45, b - a);
-        const pictures = row.filter((n) => n.image),
-          copy = row.filter((n) => !n.image);
-        const space = span - gap * (row.length - 1);
-        const natural = (n) => ratios[n.item.page][n.item.index];
-        const sideBySide = pictures.length && copy.length;
-        const fraction = sideBySide
-          ? small
-            ? g.page === 21 || g.page === 43
-              ? 0.31
-              : 0.43
-            : 0.51
-          : 1;
-        const aspectSum = pictures.reduce((s, n) => s + natural(n), 0);
-        // Stack two wide frames in a tall phone lane when they would be too small side by side.
-        if (
-          small &&
-          pictures.length === 2 &&
-          pictures.every((n) => natural(n) > 1.4) &&
-          room > 185
-        ) {
-          const fullWidth = Math.min(
-            span,
-            (room - 12) / pictures.reduce((sum, n) => sum + 1 / natural(n), 0),
-          );
-          let pos = upper
-            ? b -
-              (12 +
-                pictures.reduce((sum, n) => sum + fullWidth / natural(n), 0))
-            : a;
-          for (const node of pictures) {
-            const h = fullWidth / natural(node),
-              x = (W - fullWidth) / 2,
-              e = node.element;
-            node.left = g.at + x;
-            node.width = fullWidth;
-            Object.assign(e.style, {
-              left: x + "px",
-              top: pos + "px",
-              height: h + "px",
-              width: fullWidth + "px",
-              translate: -g.x + "px " + -g.y + "px",
-            });
-            node.inkSample = {
-              x: x - g.x + fullWidth / 2,
-              y: pos - g.y + h / 2,
-            };
-            node.box = { x, y: pos, w: fullWidth, h };
-            pos += h + 12;
-          }
-          continue;
-        }
-        const ideal = Math.min(
-          room - (pictures.some((n) => n.item.caption) ? 21 : 0),
-          (space * fraction) / aspectSum,
-        );
-        for (const node of row) {
-          const { element: e, item } = node;
-          e.style.scale = "";
-          e.style.bottom = "";
-          e.style.translate = "";
-          if (node.image) {
-            const aspect = natural(node);
-            const h = Math.max(
-              10,
-              Math.min(
-                ideal,
-                H * item.height * (node.crosses ? 1.48 : 1.21),
-                row.length === 1
-                  ? Math.max(
-                      item.size * U * 1.25,
-                      span * (small ? 0.95 : 0.55),
-                    ) / aspect
-                  : Infinity,
-              ),
-            );
-            node.width = h * aspect;
-            e.style.height = h + "px";
-          } else {
-            let cap = space;
-            if (sideBySide) cap = space - Math.max(0, ideal) * aspectSum;
-            if (copy.length > 1) cap *= item.style === "voice" ? 0.4 : 0.6;
-            node.width = Math.min(
-              cap,
-              small ? span : Math.max(item.size * U, span * 0.56),
-            );
-          }
-          e.style.width = node.width + "px";
-        }
-        const widths = row.map((n) => n.width);
-        const extent =
-          widths.reduce((s, w) => s + w, 0) + gap * (row.length - 1);
-        let cursor = clamp(row[0].left - g.at, edge, W - edge - extent);
-        if (extent > W * 0.74 || small) cursor = (W - extent) / 2;
-        for (const [j, node] of row.entries()) {
-          const { element: e, item } = node;
-          const w = widths[j];
-          if (!node.image) {
-            const title = node.heading;
-            if (title) {
-              title.style.fontSize = "";
-              if (sideBySide && small)
-                title.style.fontSize =
-                  (item.style === "study" ? 25 : 20) + "px";
-              let font = parseFloat(getComputedStyle(title).fontSize);
-              while (
-                (e.scrollWidth > w + 1 || e.offsetHeight > room + 1) &&
-                font > 18
-              ) {
-                font -= 1.5;
-                title.style.fontSize = font + "px";
-              }
-            }
-          }
-          const scale = node.image
-            ? 1
-            : Math.min(
-                1,
-                w / Math.max(1, e.scrollWidth),
-                room / Math.max(1, e.offsetHeight),
-              );
-          const h = e.offsetHeight * scale + (item.caption ? 20 : 0);
-          const start = clamp(
-            node.left - g.at,
-            cursor,
-            W - edge - (extent - (cursor - (W - extent) / 2)),
-          );
-          let x =
-            row.length === 1
-              ? cursor
-              : clamp(
-                  start,
-                  cursor,
-                  W -
-                    edge -
-                    widths.slice(j).reduce((s, v) => s + v, 0) -
-                    gap * (row.length - j - 1),
-                );
-          let y = upper ? b - h : a;
-          if (
-            small &&
-            node.image &&
-            !sideBySide &&
-            pictures.length === 1 &&
-            room - h > 74
-          ) {
-            y += (upper ? -1 : 1) * Math.min((room - h) * 0.28, 45);
-          }
-          if (small && sideBySide && room > 206 && g.page === 17) {
-            if (node.image) {
-              const imageW = Math.min(span, (room - 79) * natural(node));
-              const imageH = imageW / natural(node);
-              e.style.width = imageW + "px";
-              e.style.height = imageH + "px";
-              node.width = imageW;
-              node.stackedHeight = imageH;
-            } else {
-              e.style.width = span + "px";
-              node.width = span;
-              y = a + row[0].stackedHeight + 10;
-            }
-          }
-          if (small && sideBySide && room > 206 && g.page === 17) x = edge;
-          if (small && sideBySide && room > 206 && g.page === 17 && !node.image)
-            e.style.fontSize = "16px";
-          node.left = g.at + x;
-          e.style.left = x + "px";
-          e.style.top = y + "px";
-          e.style.transformOrigin = "left top";
-          e.style.scale = scale === 1 ? "" : String(scale);
-          e.style.translate = -g.x + "px " + -g.y + "px";
-          const ph = e.offsetHeight * scale;
-          node.inkSample = {
-            x: x - g.x + (node.width * scale) / 2,
-            y: y - g.y + ph * 0.5,
-          };
-          node.box = { x, y, w: node.width * scale, h: ph };
-          cursor = x + w + gap;
-        }
+      for (const xCandidate of xs) for (const yCandidate of ys) {
+        const dx=safeX(xCandidate), dy=safeY(yCandidate);
+        if (Math.abs(dx) > W * 0.55 || Math.abs(dy) > H * 0.32) continue;
+        const cost = scoreMount(dx,dy);
+        if (cost < best) { best = cost; moveX = dx; moveY = dy; }
       }
+      n.element.style.translate = (n.mount.x + moveX) + "px " + (n.mount.y + moveY) + "px";
+      n.inkSample.x += moveX;
+      n.inkSample.y += moveY;
     }
   }
-  function followPrints() {
-    const eye = shot.project({ x: 0, y: 0 });
-    for (const g of stops) {
-      const offset = cam - g.at;
-      const dist =
-        Math.abs(offset) / (offset < 0 ? g.at - g.from : g.to - g.at);
-      const isChapter = [8, 17, 24, 33, 45].includes(g.page);
-      const close = 1 - unitEase((dist - 0.12) / 0.29);
-      // Retain a small reading window without pinning the car or stopping the road.
-      g.dx = (g.x - eye.x) * close * 0.78;
-      g.dy = (g.y - eye.y) * close * 0.78;
-      g.alpha = 1 - unitEase((dist - 0.3) / 0.39);
-      if (g.page === 49 && offset > 0)
-        g.alpha = 1 - unitEase((dist - 0.27) / 0.57);
-      if (g.alpha === 0 && g.off) continue;
-      g.off = !g.alpha;
-      for (const n of g.items) {
-        const e = n.element;
-        e.style.opacity = g.alpha;
-        e.style.pointerEvents = g.alpha < 0.52 ? "none" : "";
-        if (g.alpha > 0) {
-          e.style.translate = g.dx - g.x + "px " + (g.dy - g.y) + "px";
-          if (isChapter && n.item.style === "act")
-            e.style.setProperty(
-              "--rule",
-              String(unitEase((0.72 - dist) / 0.48)),
-            );
-        }
-      }
-    }
-  }
-
   function arrange() {
     W = view.clientWidth;
     H = view.clientHeight;
@@ -619,22 +345,17 @@
     dock = window.SeasonCover.getDock(W, H);
     mergeX = pixel(score.bends[0].x);
     const storyEnd = Math.max(1, pixel(score.end) - W * 0.5);
+    // A clear run from the last print to the timing line on Hamilton Straight.
     limit = storyEnd + W * (small ? 1.85 : 1.46);
-    factor = small ? 0.81 : 0.92;
+    factor = small ? 1.28 : 1.62;
     $("#runway").style.height = Math.ceil(limit / factor) + H + "px";
     const dpr = Math.min(devicePixelRatio || 1, 2);
     $("#ink").width = Math.round(W * dpr);
     $("#ink").height = Math.round(H * dpr);
     track.setTransform(dpr, 0, 0, dpr, 0, 0);
     camera = window.createLapCamera({
-      width: W,
-      height: H,
-      gate: mergeX,
-      finish: limit + carAnchor(limit),
-      dock,
-      entryY: racingY,
-      carAnchor,
-      reduced: motion.matches,
+      width: W, height: H, gate: mergeX, finish: limit + carAnchor(limit), dock,
+      entryY: racingY, carAnchor, reduced: motion.matches
     });
     impressions.forEach(({ el, x }) => {
       el.style.left = pixel(x) + "px";
@@ -645,11 +366,156 @@
     const textTop = Math.max(H * 0.098, mast.offsetTop + mast.offsetHeight + 8);
     const textBottom = Math.min(H * 0.945, trackControls.offsetTop - 8);
     trackControls.hidden = controlsHidden;
-    for (const node of nodes) node.left = pixel(node.item.x);
-    placePrints(textTop + 4, textBottom - 5);
+    const chaptersByPage = new Map(chapters.map(m => [m.page,m]));
+    nodes.forEach((node) => {
+      const { item, element, data } = node;
+      const act = chaptersByPage.get(item.page);
+      if (act) {
+        // At an act's neutral camera position, keep the folio, print and
+        // excerpt in their own lanes. These pieces remain on the lap world.
+        const park = pixel(act.x) - W*(small ? .045 : .15);
+        const margin = W*(small ? .075 : .085);
+        let x = margin, y, power;
+        if(data){
+          const [x0,y0,x1,y1]=data.box;
+          const aspect=(x1-x0)/(y1-y0);
+          x=small?margin:W*.535;
+          y=H*(small?.412:.25);
+          power=Math.min(W*(small?.85:.385),H*(small?.29:.48)*aspect);
+          element.style.height=(power/aspect)+"px";
+        }else if(item.style==="act"){
+          y=H*(small?.195: act.page===8||act.page===24 ? .142 : .23);
+          power=W*(small?.85:.425);
+        }else{
+          const print=nodes.find(n=>n.item.page===item.page&&n.image);
+          const box=print.data.box, aspect=(box[2]-box[0])/(box[3]-box[1]);
+          y=small?H*.412+Math.min(W*.85/aspect,H*.29)+Math.max(14,H*.033):H*.56;
+          power=W*(small?.84:.345);
+        }
+        node.left=park+x;
+        node.width=power;
+        element.style.left=node.left+"px";
+        element.style.top=y+"px";
+        element.style.bottom="";
+        element.style.width=power+"px";
+        return;
+      }
+      if (item.kind === "date") {
+        node.left = pixel(item.x);
+        element.style.left = node.left + "px";
+        node.width = element.offsetWidth;
+        return;
+      }
+      let width = item.size * U;
+      if (data) {
+        const next = nodes.find(
+          (n) => n.item.x > item.x && n.item.lane === item.lane,
+        );
+        const available = next ? (next.item.x - item.x - 0.038) * U : W;
+        width = Math.min(
+          width * (node.crosses ? 1.3 : 1.13),
+          available,
+          W * (small ? 0.90 : 0.908),
+        );
+      }
+      const closingCopy = small && item.style === "end";
+      // Keep the epilogue with its photograph, before the car reaches the flag.
+      const left = closingCopy
+          ? Math.max(pixel(item.x), storyEnd + W * 0.05)
+          : pixel(item.x),
+        upper = item.lane === "upper";
+      if (small && item.kind === "words") {
+        const next = nodes.find(
+          (n) => n.item.x > item.x && n.item.lane === item.lane,
+        );
+        width = Math.min(
+          Math.max(width, Math.min(U * 0.81, item.size * U * 1.14)),
+          next ? (next.item.x - item.x - 0.028) * U : W,
+        );
+      }
+      if (closingCopy) width = Math.min(width, W * 0.9);
+      const samples = [0, 0.25, 0.5, 0.75, 1].map((pos) =>
+        roadY(left + width * pos),
+      );
+      const midY = node.crosses
+        ? samples[2]
+        : upper
+          ? Math.min(...samples)
+          : Math.max(...samples);
+      const gap =
+        H * (node.crosses ? -0.05 : data ? 0.025 : small ? 0.06 : 0.068);
+      const edge = clamp(midY + (upper ? -gap : gap), textTop, textBottom);
+      if (data) {
+        const [x0, y0, x1, y1] = data.box,
+          aspect = (x1 - x0) / (y1 - y0);
+        const room = upper ? edge - textTop : textBottom - edge;
+        const h = Math.min(
+          width / aspect,
+          H * item.height * (node.crosses ? 1.48 : 1.21),
+          Math.max(1, room - (item.caption ? 22 : 0)),
+        );
+        width = h * aspect;
+        element.style.height = h + "px";
+      }
+      node.left = left;
+      node.width = width;
+      element.style.width = width + "px";
+      element.style.left = left + "px";
+      element.style.top = "";
+      element.style.bottom = "";
+      if (item.style === "stat" && item.page === 34) {
+        const teamPhoto = nodes.find(
+          (n) => n.item.page === 34 && n.item.kind === "photo",
+        );
+        const photoBottom = H - parseFloat(teamPhoto.element.style.bottom);
+        const spaceAbove = photoBottom - parseFloat(teamPhoto.element.style.height) - H * 0.04;
+        if (small && spaceAbove >= textTop + 48) {
+          element.style.left = teamPhoto.left + "px";
+          node.left = teamPhoto.left;
+          node.width = W * 0.9;
+          element.style.width = node.width + "px";
+          element.style.bottom = H - spaceAbove + "px";
+        } else {
+          element.style.top = Math.min(Math.max(edge, photoBottom + 20), textBottom - 36) + "px";
+        }
+      } else if (upper)
+        element.style.bottom = H - edge + (item.caption ? 12 : 0) + "px";
+      else element.style.top = edge + "px";
+    });
+    // Fit the complete block after line wrapping, keeping its edge nearest the track fixed.
+    const fits = textNodes.map(({ element, width }) => {
+      const above = element.style.bottom !== "";
+      const room = above
+        ? H - parseFloat(element.style.bottom) - textTop
+        : textBottom - parseFloat(element.style.top);
+      const intendedRoom = element.classList.contains("act") ? H*(small ? .195 : .306) : room;
+      const scale = clamp(Math.min(
+        intendedRoom / Math.max(1, element.offsetHeight),
+        width / Math.max(1, element.scrollWidth),
+      ), 0, 1);
+      return { element, above, scale };
+    });
+    fits.forEach(({ element, above, scale }) => {
+      element.style.transformOrigin = above ? "left bottom" : "left top";
+      element.style.scale = scale < 0.999 ? String(scale) : "";
+    });
+    const marksByPage = new Map(
+      score.marks.map((mark) => [mark.page, pixel(mark.x)]),
+    );
+    for (const node of nodes) {
+      node.station = marksByPage.get(node.item.page) ?? pixel(node.item.x);
+      const mount = camera.mount(node.station);
+      node.mount = mount;
+      node.inkSample = {
+        x: mount.x + node.left + node.width / 2,
+        y: mount.y + node.element.offsetTop + node.element.offsetHeight / 2,
+      };
+      node.element.style.translate = mount.x+"px "+mount.y+"px";
+    }
+    placePrints();
     for (const imprint of impressions) {
       const mount = camera.mount(pixel(imprint.x));
-      imprint.el.style.translate = mount.x + "px " + mount.y + "px";
+      imprint.el.style.translate = mount.x+"px "+mount.y+"px";
     }
   }
 
@@ -684,252 +550,63 @@
     arrivalZoom = 0;
   const caption = $("#lap-caption");
   const plates = $("#finish-plates");
-  // The final panorama can take its own time. Changing the reel never advances the lap.
-  const frames = [
-    [3, 0, "Barcelona", "26–30 January", "Before the lights."],
-    [4, 0, "Bahrain I", "11–13 February", "Six days in the desert."],
-    [4, 1, "Bahrain II", "18–20 February", "The last test before Melbourne."],
-    ...pages
-      .filter((p) => p.kind === "race")
-      .map((p) => [
-        p.n,
-        [20, 26, 28, 31].includes(p.n) ? 1 : 0,
-        score.marks.find((m) => m.page === p.n).name,
-        p.date.replace(" 2026", ""),
-        p.title,
-      ]),
-    [46, 0, "The final radio", "Abu Dhabi", byPage(46).quotes[0]],
-    [47, 0, "Abu Dhabi", "6 December", "1.672 seconds."],
-  ].map(([n, j, city, date, title]) => ({
-    ...photosFor(byPage(n))[j],
-    city,
-    date,
-    title,
-    n,
-  }));
-  const feature = make("button", "reel-feature");
-  const strip = make("div", "contact-strip");
-  const reelControl = make("div", "reel-controls");
-  const credit = make("figcaption"),
-    cityLabel = make("strong"),
-    moment = make("span");
-  credit.append(cityLabel, moment);
-  const prev = make("button"),
-    next = make("button"),
-    play = make("button", "reel-play");
-  prev.setAttribute("aria-label", "Previous memory");
-  next.setAttribute("aria-label", "Next memory");
-  prev.append(icon("back"));
-  next.append(icon("next"));
-  const count = make("span", "reel-count");
-  reelControl.append(count, prev, play, next);
-  plates.replaceChildren(feature, credit, strip, reelControl);
-  plates.setAttribute("aria-label", "The season in photographs");
-  let frameIndex = 0,
-    playing = !motion.matches,
-    reelTimer = 0,
-    ready = false,
-    generation = 0;
-  let pending = false;
-  const thumbs = frames.map((f, i) => {
-    const b = make("button", "negative");
-    b.title = f.city + " · " + f.title;
-    b.setAttribute("aria-label", b.title);
-    const img = make("img");
-    img.alt = "";
-    img.decoding = "async";
-    b.append(img);
-    b.addEventListener("click", () => selectFrame(i, true));
-    strip.append(b);
-    return b;
-  });
-  function scheduleFrame() {
-    clearTimeout(reelTimer);
-    play.textContent = playing ? "Pause" : "Play";
-    if (
-      !playing ||
-      !ready ||
-      pending ||
-      document.hidden ||
-      mode !== "route" ||
-      plates.hidden
-    )
-      return;
-    reelTimer = setTimeout(() => {
-      if (document.querySelector("dialog[open]")) return scheduleFrame();
-      selectFrame((frameIndex + 1) % frames.length, false);
-    }, 5000);
-  }
-  async function selectFrame(index, manual) {
-    const id = ++generation;
-    if (manual) playing = false;
-    pending = true;
-    scheduleFrame();
-    const f = frames[index];
-    const img = make("img");
-    img.src = f.src;
-    img.alt = f.alt;
-    try {
-      await img.decode();
-    } catch {
-      if (!img.naturalWidth) {
-        if (id === generation) {
-          pending = false;
-          scheduleFrame();
-        }
-        return;
-      }
-    }
-    if (id !== generation) return;
-    pending = false;
-    const dir = index >= frameIndex ? 1 : -1;
-    frameIndex = index;
-    const old = feature.lastElementChild;
-    feature.replaceChildren(img);
-    if (old && !motion.matches && old.src !== img.src) {
-      const options = {
-        duration: 960,
-        easing: "cubic-bezier(.23,.67,.22,1)",
-        fill: "both",
-      };
-      feature.prepend(old);
-      old.animate(
-        [
-          { opacity: 1, transform: "translateX(0)" },
-          { opacity: 0, transform: "translateX(" + -dir * 10 + "%)" },
-        ],
-        options,
-      ).onfinish = () => old.remove();
-      img.animate(
-        [
-          { opacity: 0, transform: "translateX(" + dir * 9 + "%)" },
-          { opacity: 1, transform: "none" },
-        ],
-        options,
-      );
-    }
-    feature.setAttribute("aria-label", "Enlarge · " + f.city);
-    cityLabel.textContent = f.city;
-    moment.textContent = f.title;
-    count.textContent =
-      String(index + 1).padStart(2, "0") +
-      " / " +
-      frames.length +
-      "   ·   " +
-      f.date;
-    thumbs.forEach((b, i) =>
-      b.setAttribute("aria-current", String(i === index)),
-    );
-    const chosen = thumbs[index];
-    strip.scrollLeft =
-      chosen.offsetLeft - strip.clientWidth / 2 + chosen.offsetWidth / 2;
-    scheduleFrame();
-  }
-  function roll(dir) {
-    selectFrame((frameIndex + dir + frames.length) % frames.length, true);
-  }
-  prev.onclick = () => roll(-1);
-  next.onclick = () => roll(1);
-  play.onclick = () => {
-    playing = !playing;
-    scheduleFrame();
-  };
-  feature.onclick = () => {
-    playing = false;
-    scheduleFrame();
-    window.SeasonPhotos.open(frames, frameIndex, feature);
-  };
-  document.addEventListener("visibilitychange", scheduleFrame);
-  plates.addEventListener("keydown", (e) => {
-    if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
-      e.stopPropagation();
-      e.preventDefault();
-      roll(e.key === "ArrowLeft" ? -1 : 1);
-    }
-  });
-  let filmTouch = null;
-  plates.addEventListener(
-    "touchstart",
-    (e) => {
-      filmTouch = e.touches.length === 1 ? e.touches[0] : null;
-    },
-    { passive: true },
-  );
-  plates.addEventListener(
-    "touchmove",
-    (e) => {
-      if (e.touches.length !== 1) filmTouch = null;
-      if (!filmTouch) return;
-      const t = e.touches[0];
-      if (
-        Math.abs(t.clientX - filmTouch.clientX) >
-        Math.abs(t.clientY - filmTouch.clientY)
-      ) {
-        touch = null;
-        e.stopPropagation();
-      }
-    },
-    { passive: true },
-  );
-  plates.addEventListener(
-    "touchend",
-    (e) => {
-      if (!filmTouch) return;
-      const dx = filmTouch.clientX - e.changedTouches[0].clientX;
-      if (
-        Math.abs(dx) > 30 &&
-        Math.abs(dx) > Math.abs(filmTouch.clientY - e.changedTouches[0].clientY)
-      ) {
-        if (e.cancelable) e.preventDefault();
-        roll(Math.sign(dx));
-      }
-      filmTouch = null;
-    },
-    { passive: false },
-  );
+  const transport = plates.querySelector(".film-transport");
+  const printCaption = plates.querySelector("figcaption");
+  const prints = [...transport.children];
+  let finishBeat = -1, reelPaused = false, pauseAt = null;
+  const finishDuration = 14200;
   function showFinishPrints() {
-    if (limit - cam < W * 2.5 && !thumbs[0].firstChild.hasAttribute("src")) {
-      selectFrame(0, false);
-      thumbs.forEach((b, i) => {
-        b.firstChild.fetchPriority = "low";
-        b.firstChild.src = frames[i].src;
-      });
-    }
-    plates.hidden = pullback <= 0.87;
-    plates.style.opacity = unitEase((pullback - 0.87) / 0.13);
-    plates.inert = pullback < 0.98;
-    const open = pullback >= 0.999;
-    if (ready !== open) {
-      ready = open;
-      if (ready && thumbs[frameIndex]) {
-        const chosen = thumbs[frameIndex];
-        strip.scrollLeft =
-          chosen.offsetLeft - strip.clientWidth / 2 + chosen.offsetWidth / 2;
+    if (limit - cam < W * 3) {
+      for (const img of prints) {
+        if (!img.hasAttribute("src")) {
+          img.src = img.dataset.plate;
+          img.decode().catch(() => {});
+        }
       }
-      scheduleFrame();
     }
+    plates.hidden = pullback <= 0.045;
+    if (plates.hidden) return;
+    plates.style.opacity = smooth(clamp((pullback - 0.045) / 0.105, 0, 1));
+    const move = 1-smooth(clamp((pullback-.16)/.68,0,1));
+    plates.style.setProperty("--reel-offset",small?"0%":(-31*move)+"%");
+    plates.style.setProperty("--reel-scale",String(1+(small?.025:.18)*move));
+    // Six editorial beats, not a browse grid. Stagger the final podium so
+    // it arrives as the map finishes its pullback, then hold it indefinitely.
+    const travel = clamp((pullback - .105) / .79, 0, 1) * (prints.length - 1);
+    const index = Math.floor(travel), local=travel-index;
+    const blend = index >= prints.length-1 ? 0 : smooth(clamp((local-.60)/.40,0,1));
+    for(let i=0;i<prints.length;i++){
+      const w = i===index ? 1-blend : i===index+1 ? blend : 0;
+      prints[i].style.opacity = String(w);
+      prints[i].style.visibility = w ? "visible" : "hidden";
+    }
+    const beat=blend>.52?index+1:index;
+    if(beat!==finishBeat){
+      finishBeat=beat;
+      printCaption.firstElementChild.textContent=prints[beat].dataset.memory;
+      printCaption.lastElementChild.textContent=beat===5?"British Grand Prix":"0"+(beat+1)+" / 06";
+    }
+    printCaption.style.opacity = smooth(clamp((pullback-.08)/.14,0,1));
   }
-
   function setShot(time, anchor) {
-    const atFlag = cam >= limit - 2;
+    const atFlag = cam >= limit - 2 && (reelVisit || finished || frontier > 0.995);
     if (atFlag) {
       if (arrivalTime === null) {
         arrivalTime = time;
         arrivalZoom = pullback;
       }
-      const elapsed = clamp((time - arrivalTime - 430) / 6650, 0, 1);
-      pullback = motion.matches ? 1 : mix(arrivalZoom, 1, smooth(elapsed));
+      const clock = reelPaused && pauseAt !== null ? pauseAt : time;
+      const elapsed = clamp((clock - arrivalTime - 160) / finishDuration, 0, 1);
+      pullback = motion.matches ? 1 : mix(arrivalZoom, 1, elapsed);
     } else {
       arrivalTime = null;
+      clearReelPause();
       pullback = motion.matches
         ? 0
-        : Math.min(
-            pullback,
-            smooth(clamp(1 - (limit - cam) / (W * 0.84), 0, 1)),
-          );
+        : Math.min(pullback, smooth(clamp(1 - (limit - cam) / (W * 0.84), 0, 1)));
     }
-    shot = camera.frame(cam + anchor, anchor, pullback);
-    return atFlag && pullback < 1;
+    shot = camera.frame(cam + anchor, anchor, smooth(pullback));
+    return atFlag && pullback < 1 && !reelPaused;
   }
   function drawVehicle(anchor) {
     const coverPose = window.SeasonCover.getPose();
@@ -938,7 +615,7 @@
     const size = mix(
       mix(
         coverPose.size,
-        Math.min(W * (small ? 0.19 : 0.102), H * (H < 510 ? 0.135 : 0.19)),
+        Math.min(W * (small ? 0.19 : 0.102), H * 0.31),
         departure,
       ),
       small ? 15 : 20,
@@ -964,60 +641,32 @@
       const tone = 0.17 * runIn + 0.83 * smooth(pullback);
       const base = parseInt(field.paper.slice(1), 16);
       const red = [174, 18, 34];
-      const rgb = red.map((channel, i) =>
-        Math.round(mix((base >> (16 - 8 * i)) & 255, channel, tone)),
-      );
+      const rgb = red.map((channel, i) => Math.round(mix((base >> (16 - 8 * i)) & 255, channel, tone)));
       view.style.background = `rgb(${rgb.join(",")})`;
-      document.documentElement.style.setProperty(
-        "--run-in-paper",
-        view.style.backgroundColor,
-      );
+      document.documentElement.style.setProperty("--run-in-paper", view.style.backgroundColor);
       return () => field;
     }
     document.documentElement.style.removeProperty("--run-in-paper");
-    const margin = W * (small ? 0.045 : 0.15);
-    const readingPosition = cam + margin;
-    const nextIndex = score.fields.findIndex(
-      (f) => pixel(f.x) > readingPosition,
-    );
-    const current =
-      score.fields[
-        nextIndex < 0 ? score.fields.length - 1 : Math.max(0, nextIndex - 1)
-      ];
+    const margin = W*(small ? .045 : .15);
+    const readingPosition = cam+margin;
+    const nextIndex = score.fields.findIndex(f => pixel(f.x)>readingPosition);
+    const current = score.fields[nextIndex<0 ? score.fields.length-1 : Math.max(0,nextIndex-1)];
     const next = score.fields[nextIndex];
-    const gap = next ? pixel(next.x) - readingPosition : Infinity;
-    const transitionLength = Math.min(W * 0.69, U * 0.64);
-    if (gap >= transitionLength || !next || current === next) {
-      view.style.background = current.paper;
+    const gap = next ? pixel(next.x)-readingPosition : Infinity;
+    const transitionLength = W*.56;
+    if (gap>=transitionLength || !next || current===next) {
+      view.style.background=current.paper;
       return () => current;
     }
     // The edge of a new paper stock crosses the view on the approach to its
     // first spread. Its normal is fixed to the track at that chapter boundary.
-    const angle = camera.directionAt(pixel(next.x) + carAnchor(cam) - margin);
-    const xAxis = Math.cos(angle),
-      yAxis = Math.sin(angle);
-    const breadth = Math.abs(W * xAxis) + Math.abs(H * yAxis);
-    const cutoff = smooth(gap / transitionLength);
-    const stop = (cutoff * 100).toFixed(3) + "%";
-    const chapter = [8, 17, 24, 33].some(
-      (n) => Math.abs(score.marks.find((m) => m.page === n).x - next.x) < 0.19,
-    );
-    const sweep =
-      chapter && !motion.matches
-        ? next.accent +
-          " " +
-          stop +
-          ", " +
-          next.accent +
-          " calc(" +
-          stop +
-          " + 2px), "
-        : "";
-    view.style.background = `linear-gradient(${90 + (angle * 180) / Math.PI}deg,${current.paper} ${stop},${sweep}${next.paper} ${stop})`;
-    return (x, y) =>
-      0.5 + ((x - W / 2) * xAxis + (y - H / 2) * yAxis) / breadth < cutoff
-        ? current
-        : next;
+    const angle=camera.directionAt(pixel(next.x)+carAnchor(cam)-margin);
+    const xAxis=Math.cos(angle),yAxis=Math.sin(angle);
+    const breadth=Math.abs(W*xAxis)+Math.abs(H*yAxis);
+    const cutoff=smooth(gap/transitionLength);
+    const stop=(cutoff*100).toFixed(3)+"%";
+    view.style.background=`linear-gradient(${90+angle*180/Math.PI}deg,${current.paper} ${stop},${next.paper} ${stop})`;
+    return (x,y) => .5+((x-W/2)*xAxis+(y-H/2)*yAxis)/breadth < cutoff ? current : next;
   }
   function paintTrack() {
     const { distance, zoom, at, path, reveal } = shot;
@@ -1051,7 +700,8 @@
       const tint = smooth(clamp(reveal / 0.8, 0, 1));
       const ink = `rgb(255,${Math.round(mix(142, 232, tint))},${Math.round(mix(126, 214, tint))})`;
       stroke(begin, end, ink, true);
-    } else
+    }
+    else
       score.fields.forEach((f, i) => {
         const a = Math.max(begin, i ? pixel(f.x) : begin);
         const b = Math.min(
@@ -1074,10 +724,7 @@
         const edge = (d) => {
           const point = at(d);
           const angle = shot.bearing(d);
-          return [
-            point.x - Math.sin(angle) * offset,
-            point.y + Math.cos(angle) * offset,
-          ];
+          return [point.x - Math.sin(angle) * offset, point.y + Math.cos(angle) * offset];
         };
         for (let i = 0; i < kerb.blocks; i++) {
           const d = kerb.start + i * step;
@@ -1137,9 +784,15 @@
       track.globalAlpha = smooth(clamp((reveal - 0.88) / 0.12, 0, 1));
       track.fillStyle = "#e3d9ce";
       track.font = "12px system-ui,sans-serif";
-      track.fillText("Hamilton Straight", p.x + 8, p.y - 24);
+      track.fillText("Hamilton Straight", p.x + 8, p.y - 12);
     }
     track.globalAlpha = 1;
+  }
+  function clearReelPause() {
+    if(!reelPaused) return;
+    reelPaused=false; pauseAt=null;
+    $("#reel-pause").textContent="Pause reel";
+    $("#reel-pause").setAttribute("aria-pressed","false");
   }
   function paint(time) {
     raf = 0;
@@ -1149,7 +802,7 @@
       travelPosition =
         launchTime === null
           ? mix(travelPosition, goingTo, 1 - Math.exp(-dt / travelEase))
-          : goingTo * smooth(clamp((time - launchTime) / 1550, 0, 1));
+          : goingTo * smooth(clamp((time - launchTime) / 940, 0, 1));
       const next = travelPosition;
       if (Math.abs(goingTo - next) < 1.2) {
         scrollTo(0, goingTo);
@@ -1157,25 +810,34 @@
         launchTime = null;
       } else scrollTo(0, next);
     }
+    const dt = clamp(time-lastFrame, 8, 42);
     lastFrame = time;
-    cam = clamp(window.scrollY * factor, 0, limit);
+    const scrollCam = clamp(window.scrollY * factor, 0, limit);
+    const diff = scrollCam-cam;
+    const settle = snapCamera || motion.matches || goingTo !== null || Math.abs(diff)<.28 || Math.abs(diff)>W*2.1;
+    cam = settle ? scrollCam : mix(cam,scrollCam,1-Math.exp(-dt/42));
+    snapCamera = false;
+    const followingInput = !settle;
     if (openingVisit && cam > 1) leaveOpening();
-    if (activeHash === "#finish" && cam < limit - 2) hashSet("#read");
     recordTravel(cam);
     const anchor = carAnchor();
     const animatingFinish = setShot(time, anchor);
+    const chapterLabel=showChapter();
     const inkAt = paintPaper();
-    const field = pullback ? score.fields.at(-1) : inkAt(W * 0.15, H * 0.94);
+    const field = pullback
+      ? score.fields.at(-1)
+      : inkAt(W * 0.15, H * 0.94);
     if (field !== controlField) {
       controlField = field;
       trackControls.style.color = field.ink;
       trackControls.style.setProperty("--track-paper", field.paper);
     }
-    mast.style.setProperty(
-      "--brand-ink",
-      pullback ? field.ink : inkAt(W * 0.12, H * 0.04).ink,
-    );
-    const rightInk = pullback ? field.ink : inkAt(W * 0.93, H * 0.04).ink;
+    const mastPaper = pullback ? field : inkAt(W * 0.12,H * .04);
+    mast.style.setProperty("--brand-ink",mastPaper.ink);
+    if(chapterMark) view.style.setProperty("--section-paper",mastPaper.paper);
+    const rightInk = pullback
+      ? field.ink
+      : inkAt(W * 0.93, H * 0.04).ink;
     if (rightInk !== mastInk) {
       mastInk = rightInk;
       mast.style.setProperty("--mast-ink", rightInk);
@@ -1183,7 +845,8 @@
     const sceneAlpha = 1 - smooth(clamp(pullback / 0.62, 0, 1));
     world.style.opacity = foreground.style.opacity = String(sceneAlpha);
     foreground.inert = world.inert = sceneAlpha < 0.05;
-    pit.style.transform = "translate3d(" + -cam * 1.24 + "px,0,0)";
+    pit.style.transform = "translate3d(" + -cam + "px,0,0)";
+    pit.style.opacity = String(1-smooth(clamp((cam/W-.635)/.24,0,1)));
     window.SeasonCover.setVisible(cam < W && library.hidden);
     view.classList.toggle("on-cover", cam < W * 0.61);
     pit.inert = cam > W * 0.47;
@@ -1199,19 +862,17 @@
       } else if (distance > W * 4 && el.hasAttribute("src"))
         el.removeAttribute("src");
     }
-    followPrints();
     nodes.forEach((n) => {
       const nearby =
         n.left + n.width > visibleLeft &&
         n.left < visibleRight &&
-        !n.stop.off &&
         sceneAlpha > 0.001;
-      n.element.style.visibility = nearby ? "" : "hidden";
+      if (nearby !== n.visible) {
+        n.element.style.visibility = nearby ? "" : "hidden";
+        n.visible = nearby;
+      }
       if (nearby) {
-        if (!n.inkSample) return;
         const centre = shot.project(n.inkSample);
-        centre.x += n.stop.dx;
-        centre.y += n.stop.dy;
         const stock = inkAt(centre.x, centre.y);
         if (stock !== n.inkStock) {
           n.element.style.color = stock.ink;
@@ -1221,16 +882,11 @@
         if (n.heading) {
           // At rest, a word sits at its printed position. Reversing the camera
           // retraces exactly the same entrance, including the order of its masks.
-          const phase = motion.matches
-            ? 1
-            : clamp(
-                1 +
-                  ((cam - n.stop.at) / Math.max(1, n.stop.at - n.stop.from)) *
-                    1.75 +
-                  0.29,
-                0,
-                1,
-              );
+          const isAct=n.item.style==="act";
+          const arc=cam + W*(small?.045:.15)-n.station;
+          const phase = motion.matches ? 1 : isAct
+            ? clamp((arc+W*.55)/(W*.55),0,1)
+            : clamp((cam + W * 0.99 - n.left) / (W * 0.74), 0, 1);
           if (phase !== n.lastTitlePhase) {
             const chapter = n.item.style === "act";
             const remaining = 1 - smooth(phase);
@@ -1241,10 +897,8 @@
               : "";
             n.reveals.forEach((word, i) => {
               const delay =
-                ((chapter ? 0.38 : 0.3) * i) /
-                Math.max(1, n.reveals.length - 1);
-              const rest =
-                1 - smooth(clamp((phase - delay) / (1 - delay), 0, 1));
+                ((chapter ? 0.38 : 0.3) * i) / Math.max(1, n.reveals.length - 1);
+              const rest = 1 - smooth(clamp((phase - delay) / (1 - delay), 0, 1));
               const dx = chapter ? (i % 2 ? 0.65 : -0.46) * rest : -0.35 * rest;
               const dy =
                 (n.item.lane === "lower" && !chapter ? -0.75 : 1.04) * rest;
@@ -1278,63 +932,38 @@
       }
     });
     paintTrack();
-    // Let the fine map line pass behind the printed words.
-    if (!pullback) {
-      track.save();
-      track.globalCompositeOperation = "destination-out";
-      track.fillStyle = "#000";
-      for (const n of textNodes) {
-        if (n.stop.off || !n.box) continue;
-        const g = n.stop,
-          p = shot.project(n.inkSample),
-          box = n.box;
-        track.globalAlpha = g.alpha * 0.86;
-        track.fillRect(
-          p.x + g.dx - box.w / 2 - 3,
-          p.y + g.dy - box.h / 2 - 3,
-          box.w + 6,
-          box.h + 6,
-        );
-      }
-      track.restore();
-    }
     drawVehicle(anchor);
     showFinishPrints();
     current = currentMark();
-    const section = [8, 17, 24, 33].filter((n) => current.page >= n).length;
-    const act =
-      current.page >= 45
-        ? "Epilogue"
-        : section
-          ? "Act " + ["I", "II", "III", "IV"][section - 1]
-          : "Prologue";
-    const where =
-      pullback > 0.85
-        ? "Silverstone · British Grand Prix"
-        : cam < W * 0.54
-          ? "Personal edition"
-          : act + "   /   " + current.name;
+    const where = pullback > .80 ? "Silverstone · British Grand Prix" : reelVisit ? "Season in review" :
+      cam < W * 0.54 ? "Personal edition" : chapterLabel ? chapterLabel + " / " + current.name : current.name;
     if (where !== lastActive) {
       $("#location").textContent = where;
       $("#status").textContent = where;
       const p = byPage(current.page);
-      $("#accessible-passage").setAttribute(
-        "aria-label",
-        "Read this stop · " + (p.race || p.title),
-      );
+      $("#accessible-passage").setAttribute("aria-label", "Read this stop · " + (p.race || p.title));
       lastActive = where;
     }
     // A deep link or End key can visit the finish without completing the first drive.
     pendingLanding = false;
-
-    caption.hidden = pullback < 0.9;
-    caption.style.opacity = String(smooth(clamp((pullback - 0.9) / 0.1, 0, 1)));
+    const qualified = reelVisit || finished || frontier > 0.995;
+    $("#reel-pause").hidden = pullback < .11 || pullback >= .999 || motion.matches;
+    caption.hidden = pullback < 0.55;
+    caption.style.opacity = String(smooth(clamp((pullback - 0.55) / 0.45, 0, 1)));
     view.classList.toggle("lap-revealed", pullback > 0.85);
-    ending.hidden = cam < limit - 2 || pullback < 0.995;
+    ending.hidden = cam < limit - 2 || (qualified && pullback < 0.995);
     ending.style.color = score.fields.at(-1).ink;
+    if (!ending.hidden) {
+      ending.style.top = qualified ? "" : roadY(cam + W * 0.72) + "px";
+      ending.style.backgroundColor = qualified ? "transparent" : score.fields.at(-1).paper;
+    }
+    const finishLabel = reelVisit ? "Back to the collection"
+      : finished || frontier > 0.995 ? "Open your collection" : "Continue your first drive";
+    if (ending.firstChild.textContent.trim() !== finishLabel)
+      ending.firstChild.textContent = finishLabel + " ";
     lastPosition = cam / limit;
     writeSoon();
-    if (goingTo !== null || animatingFinish) requestPaint();
+    if (goingTo !== null || animatingFinish || followingInput) requestPaint();
   }
   function requestPaint() {
     if (!raf && mode === "route") raf = requestAnimationFrame(paint);
@@ -1351,11 +980,12 @@
         : null;
     if (animated && !motion.matches) {
       travelPosition = scrollY;
-      travelEase = Math.abs(y - scrollY) * factor > W * 0.7 ? 355 : 260;
+      travelEase = Math.abs(y - scrollY) * factor > W * 0.7 ? 220 : 108;
       goingTo = y;
       lastFrame = performance.now();
     } else {
       goingTo = null;
+      snapCamera = true;
       lastPosition = clamp(camera / limit, 0, 1);
       window.scrollTo(0, y);
     }
@@ -1388,20 +1018,17 @@
       cam < W * 0.54
         ? "Follow the season from winter testing."
         : p.body[0] || p.kicker;
-    for (const control of rest.querySelectorAll(
-      '[data-command="spread"], [data-command="back"], [data-command="forward"]',
-    ))
+    for (const control of rest.querySelectorAll('[data-command="spread"], [data-command="back"], [data-command="forward"]'))
       control.hidden = openingVisit;
     rest.showModal();
   }
   function passage(direction) {
-    const ordered = direction === 1 ? stops : [...stops].reverse();
-    const position =
-      goingTo === null || launchTime !== null ? cam : goingTo * factor;
-    const mark = ordered.find((m) => direction * (m.at - position) > U * 0.07);
+    const stops = direction === 1 ? score.marks : [...score.marks].reverse();
+    const position = goingTo === null || launchTime !== null ? cam : goingTo * factor;
+    const mark = stops.find(m => direction * (coordFor(m) - position) > U * 0.11);
     if (rest.open) rest.close();
     if (openingVisit) leaveOpening();
-    moveTo(mark ? mark.at : direction === 1 ? limit : 0);
+    moveTo(mark ? coordFor(mark) : direction === 1 ? limit : 0);
   }
   function icon(name) {
     const symbol = make("span", "icon icon--" + name);
@@ -1409,11 +1036,9 @@
     return symbol;
   }
   function photosFor(page) {
-    return page.images.map((photo) => ({
-      src: photo.src,
-      alt: photo.alt || page.title,
-      source: "spreads.html#p" + page.n,
-      credit: "Original page " + page.n,
+    return page.images.map(photo => ({
+      src: photo.src, alt: photo.alt || page.title,
+      source: "spreads.html#p" + page.n, credit: "Original page " + page.n,
     }));
   }
   function passageHash(p) {
@@ -1422,9 +1047,7 @@
   function showDetail(n) {
     const p = byPage(n);
     $("#detail-title").textContent = p.title;
-    $("#detail-label").textContent = [p.kicker || p.race || p.chapter, p.date]
-      .filter(Boolean)
-      .join(" · ");
+    $("#detail-label").textContent = [p.kicker || p.race || p.chapter, p.date].filter(Boolean).join(" · ");
     const body = $("#detail-body");
     body.replaceChildren();
     const photos = photosFor(p);
@@ -1437,9 +1060,7 @@
       photo.alt = photos[0].alt;
       photo.src = photos[0].src;
       button.append(photo, icon("enlarge"));
-      button.addEventListener("click", () =>
-        window.SeasonPhotos?.open(photos, 0, button),
-      );
+      button.addEventListener("click", () => window.SeasonPhotos?.open(photos, 0, button));
       figure.append(button);
       body.append(figure);
     }
@@ -1457,7 +1078,7 @@
       album.append(icon("next"));
       actions.append(album);
     }
-    if (mode === "collection" && score.marks.some((mark) => mark.page === n)) {
+    if (mode === "collection" && score.marks.some(mark => mark.page === n)) {
       const follow = make("button", "", "Follow the line from here ");
       follow.type = "button";
       follow.append(icon("next"));
@@ -1495,18 +1116,12 @@
   function openPassage(n) {
     if (detail.open) return;
     suspend();
-    navigate(passageHash(byPage(n)), {
-      passageReturn: "line",
-      linePosition: lastPosition,
-    });
+    navigate(passageHash(byPage(n)), { passageReturn: "line", linePosition: lastPosition });
   }
   function closePassage() {
     if (!detail.open) return;
     detail.close();
-    if (
-      history.state?.fromCollection ||
-      history.state?.passageReturn === "line"
-    ) {
+    if (history.state?.fromCollection || history.state?.passageReturn === "line") {
       history.back();
     } else {
       history.replaceState(null, "", "#collection");
@@ -1537,22 +1152,16 @@
   function collectionRoute(hash) {
     const [base, name, target, extra] = hash.split("/");
     const tab = name ? base + "/" + name : base;
-    if (
-      !collectionTabs.has(tab) ||
-      extra !== undefined ||
-      (target !== undefined && !/^[a-z0-9-]+$/.test(target))
-    )
-      return null;
+    if (!collectionTabs.has(tab) || extra !== undefined ||
+        (target !== undefined && !/^[a-z0-9-]+$/.test(target))) return null;
     return { tab, name, target };
   }
   const acts = [8, 17, 24, 33].map((n, i) => {
     const page = byPage(n);
-    const races = pages.filter(
-      (p) => p.kind === "race" && p.chapter === page.chapter,
-    );
+    const races = pages.filter(p => p.kind === "race" && p.chapter === page.chapter);
     return { page, races, numeral: ["I", "II", "III", "IV"][i] };
   });
-  const pad = (n) => String(n).padStart(2, "0");
+  const pad = n => String(n).padStart(2, "0");
 
   function leaveOpening() {
     openingVisit = false;
@@ -1564,31 +1173,33 @@
     const title = openingVisit ? "Open Collection" : "Exit to Collection";
     if (shortcut.textContent !== title) shortcut.textContent = title;
     trackControls.hidden = openingVisit;
-    const resume =
-      openingVisit &&
-      !["#start", "#garage"].includes(activeHash) &&
-      saved.position > 0;
-    $("#depart").firstChild.textContent = resume
-      ? "Continue Reading "
-      : "Follow the season ";
+    const resume = openingVisit && !["#start", "#garage"].includes(activeHash) && saved.position > 0;
+    $("#depart").firstChild.textContent = resume ? "Continue Reading " : "Follow the season ";
+  }
+  function turnPage(element, inward) {
+    if (motion.matches || !element.animate) return;
+    element.getAnimations().forEach(a => { if (a.id==="edition-page-turn") a.cancel(); });
+    const anim = element.animate([
+      { opacity:.54, translate:inward ? "0 12px" : "0 -8px" },
+      { opacity:1, translate:"0 0" },
+    ],{ duration:390, easing:"cubic-bezier(.22,.65,.23,1)" });
+    anim.id="edition-page-turn";
   }
   function exitToCollection(hash = "#collection") {
     stop();
     suspend();
     navigate(hash);
+    turnPage(library,true);
   }
   function openCollection(hash = "#collection", keepFocus = false) {
     const { tab, name, target } = collectionRoute(hash);
     stop();
     mode = "collection";
-    ready = false;
-    clearTimeout(reelTimer);
     openingVisit = false;
     window.SeasonCover.setVisible(false);
     $("#runway").hidden = true;
     library.hidden = false;
-    $("#lib-resume-label").textContent =
-      saved.position > 0 ? "Continue Reading" : "Start from Barcelona";
+    $("#lib-resume-label").textContent = saved.position > 0 ? "Continue Reading" : "Start from Barcelona";
     $("#lib-restart").hidden = !(saved.position > 0);
     collectionTabs.forEach((a, path) => {
       if (path === tab) a.setAttribute("aria-current", "page");
@@ -1613,34 +1224,20 @@
       passageReturn.lastElementChild.textContent = back.label;
     }
     if (!keepFocus) {
-      const focus = [
-        ...library.querySelectorAll(".lib-mast a,.lib-actions a,#shelves a"),
-        ...panel.querySelectorAll("a"),
-      ].find((a) => a.getAttribute("href") === entry.focusLink);
+      const focus = [...library.querySelectorAll(".lib-mast a,.lib-actions a,#shelves a"),
+        ...panel.querySelectorAll("a")].find(a => a.getAttribute("href") === entry.focusLink);
       if (focus?.closest("details")) focus.closest("details").open = true;
-      const heading =
-        anchor?.querySelector("h2,h3,h4") || anchor || $("#lib-title");
+      const heading = anchor?.querySelector("h2,h3,h4") || anchor || $("#lib-title");
       if (!focus && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
       (focus || heading).focus({ preventScroll: true });
     }
-    const anchorY = anchor
-      ? scrollY +
-        anchor.getBoundingClientRect().top -
-        $("#shelves").offsetHeight -
-        12
-      : 0;
+    const anchorY = anchor ? scrollY + anchor.getBoundingClientRect().top - $("#shelves").offsetHeight - 12 : 0;
     window.scrollTo(0, entry.shelfY ?? anchorY);
   }
 
   function plainClick(e) {
-    return (
-      !e.defaultPrevented &&
-      e.button === 0 &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      !e.shiftKey &&
-      !e.altKey
-    );
+    return !e.defaultPrevented && e.button === 0 && !e.ctrlKey && !e.metaKey &&
+      !e.shiftKey && !e.altKey;
   }
 
   function visitPanelItem(name, target) {
@@ -1649,21 +1246,16 @@
     const back = history.state?.backToPassage;
     const shelfY = scrollY;
     history.replaceState({ ...history.state, shelfY }, "");
-    const backToPassage = back?.steps
-      ? { ...back, steps: back.steps + 1 }
-      : back;
+    const backToPassage = back?.steps ? { ...back, steps: back.steps + 1 } : back;
     navigate(href, { shelfY, backToPassage }, true);
   }
 
-  library.addEventListener("click", (e) => {
+  library.addEventListener("click", e => {
     const a = e.target.closest("a");
     if (!a || !plainClick(e)) return;
     const href = a.getAttribute("href");
     if (!href) return;
-    history.replaceState(
-      { ...history.state, shelfY: scrollY, focusLink: href },
-      "",
-    );
+    history.replaceState({ ...history.state, shelfY: scrollY, focusLink: href }, "");
     if (!href.startsWith("#") || href === location.hash) return;
     e.preventDefault();
     if (a === passageReturn) {
@@ -1673,23 +1265,17 @@
       return;
     }
     const fromCollection = location.hash;
-    const destination = a.dataset.startAt
-      ? { startAt: Number(a.dataset.startAt) }
-      : a.closest("#shelves")
-        ? { focusLink: href }
-        : /^#(?:p\d+|round-\d+)$/.test(href)
-          ? { fromCollection, shelfY: scrollY, focusLink: href }
-          : null;
+    const destination = a.dataset.startAt ? { startAt: Number(a.dataset.startAt) } :
+      a.closest("#shelves") ? { focusLink: href } :
+      /^#(?:p\d+|round-\d+)$/.test(href) ? { fromCollection, shelfY: scrollY, focusLink: href } : null;
     navigate(href, destination);
   });
-  detail.addEventListener("click", (e) => {
+  detail.addEventListener("click", e => {
     const link = e.target.closest('a[href^="#collection/"]');
     if (!link || !plainClick(e)) return;
     e.preventDefault();
     const href = link.getAttribute("href");
-    const label = href.startsWith("#collection/album/")
-      ? "Back to race"
-      : "Back to story";
+    const label = href.startsWith("#collection/album/") ? "Back to race" : "Back to story";
     history.replaceState({ ...history.state, passageY: detail.scrollTop }, "");
     navigate(href, { backToPassage: { hash: location.hash, steps: 1, label } });
   });
@@ -1697,18 +1283,14 @@
   function indexLink(title, href, label) {
     const link = make("a", "index-row");
     link.href = href;
-    link.append(
-      make("span", "folio", label),
-      make("span", "index-name", title),
-    );
+    link.append(make("span", "folio", label), make("span", "index-name", title));
     const arrow = icon(href.startsWith("#") ? "next" : "open");
     arrow.classList.add("index-arrow");
     link.append(arrow);
     return link;
   }
   function leadPlate(n, label, href) {
-    const page = byPage(n),
-      link = make("a", "lead-plate");
+    const page = byPage(n), link = make("a", "lead-plate");
     link.href = href;
     const photo = make("img");
     photo.alt = page.images[0].alt || "";
@@ -1720,43 +1302,28 @@
   }
   function storyIndex(shelf) {
     shelf.className = "editorial-pair";
-    shelf.append(
-      finished
-        ? leadPlate(49, "Epilogue  /  Abu Dhabi", "#p49")
-        : leadPlate(3, "Prologue  /  Winter testing", "#p3"),
-    );
+    shelf.append(finished ? leadPlate(49, "Epilogue  /  Abu Dhabi", "#p49") :
+      leadPlate(3, "Prologue  /  Winter testing", "#p3"));
     const list = make("div", "story-acts");
     list.append(indexLink(byPage(3).title, "#p3", "Prologue"));
     for (const { page, numeral } of acts)
       list.append(indexLink(page.title, "#p" + page.n, "Act " + numeral));
-    list.append(
-      indexLink("Original book", "spreads.html#p1", pages.length + " pages"),
-      originalPageIndex(),
-    );
+    list.append(indexLink("Original book", "spreads.html#p1", pages.length + " pages"), originalPageIndex());
     shelf.append(list);
   }
   function raceIndex(shelf) {
     shelf.className = "race-index";
-    const bookmark =
-      saved.position > 0 && limit
-        ? saved.page || currentMark(saved.position * limit).page
-        : null;
+    const bookmark = saved.position > 0 && limit ? saved.page || currentMark(saved.position * limit).page : null;
     for (const { page, races, numeral } of acts) {
-      const section = make("section", "race-act"),
-        head = make("header");
-      head.append(
-        make("span", "folio", "Act " + numeral),
-        make("h2", "", page.title),
-      );
+      const section = make("section", "race-act"), head = make("header");
+      head.append(make("span", "folio", "Act " + numeral), make("h2", "", page.title));
       const list = make("div", "race-rows");
       for (const race of races) {
         const row = indexLink(race.race, passageHash(race), pad(race.round));
         if (race.n === bookmark) {
           row.dataset.bookmark = "";
           row.setAttribute("aria-label", race.race + " · Reading bookmark");
-          row
-            .querySelector(".index-name")
-            .append(make("small", "bookmark-label", "Bookmark"));
+          row.querySelector(".index-name").append(make("small", "bookmark-label", "Bookmark"));
         }
         list.append(row);
       }
@@ -1802,67 +1369,25 @@
   };
   function collectionAlias(hash) {
     const aliases = {
-      "#collection/races": "#collection",
-      "#collection/reference": "#collection",
-      "#album": "#collection/album",
-      "#engineering": "#collection/engineering",
-      "#archive": "#collection/results",
-      "#results": "#collection/results",
-      "#credits": "#collection/results/credits",
-      "#radio": "#collection/radio",
+      "#collection/races": "#collection", "#collection/reference": "#collection",
+      "#album": "#collection/album", "#engineering": "#collection/engineering",
+      "#archive": "#collection/results", "#results": "#collection/results",
+      "#credits": "#collection/results/credits", "#radio": "#collection/radio",
       "#contributor": "#collection/contributor",
     };
     if (Object.hasOwn(aliases, hash)) return aliases[hash];
-    if (/^#album-(?:r\d{2}|t0[1-3])$/.test(hash))
-      return "#collection/album/" + hash.slice(1);
-    if (
-      /^#(?:car|power|aero|rear|macarena|interactive-studies|note-(?:power|aero|rear|macarena))$/.test(
-        hash,
-      )
-    )
+    if (/^#album-(?:r\d{2}|t0[1-3])$/.test(hash)) return "#collection/album/" + hash.slice(1);
+    if (/^#(?:car|power|aero|rear|macarena|interactive-studies|note-(?:power|aero|rear|macarena))$/.test(hash))
       return "#collection/engineering/" + hash.slice(1);
     return hash;
   }
-  let firstLocation = true,
-    turning = null;
   function readLocation(keepFocus = false) {
-    const next = collectionRoute(collectionAlias(location.hash));
-    const leaving =
-      mode === "collection" &&
-      ["#read", "#cover", "#start", "#garage", "#finish", ""].includes(
-        location.hash,
-      );
-    const change =
-      !firstLocation && !keepFocus && (leaving || next) && !detail.open;
-    firstLocation = false;
-    const effect = leaving ? "return" : mode === "route" ? "collect" : "shelf";
-    if (!change || motion.matches || !document.startViewTransition) {
-      updateLocation(keepFocus);
-      return;
-    }
-    turning?.skipTransition();
-    document.documentElement.dataset.turn = effect;
-    const t = document.startViewTransition(async () => {
-      updateLocation(keepFocus);
-      if (mode === "route") {
-        if (raf) cancelAnimationFrame(raf);
-        paint(performance.now());
-      }
-    });
-    turning = t;
-    t.finished.finally(() => {
-      if (turning === t) {
-        delete document.documentElement.dataset.turn;
-        turning = null;
-      }
-    });
-  }
-  function updateLocation(keepFocus = false) {
     if (rest.open) rest.close();
     if (detail.open) detail.close();
     activeHash = collectionAlias(location.hash);
-    if (activeHash !== location.hash)
-      history.replaceState(history.state, "", activeHash);
+    const fromCollection=mode==="collection";
+    reelVisit = activeHash === "#finish";
+    if (activeHash !== location.hash) history.replaceState(history.state, "", activeHash);
     const h = activeHash.slice(1);
     stop();
     const replay = h === "start" || h === "garage";
@@ -1880,40 +1405,33 @@
         const from = url.searchParams.get("from");
         if (/^round-(?:0[1-9]|1[0-9]|2[0-3])$/.test(from)) {
           url.searchParams.delete("from");
-          history.replaceState(
-            {
-              ...history.state,
-              backToPassage: {
-                hash: "#" + from,
-                steps: 0,
-                label: "Back to race",
-              },
-            },
-            "",
-            url,
-          );
+          history.replaceState({
+            ...history.state, backToPassage: { hash: "#" + from, steps: 0, label: "Back to race" },
+          }, "", url);
         }
       }
       openCollection(activeHash, keepFocus);
       return;
     }
     const state = history.state || {};
-    if (h === "finish") {
-      openingVisit = false;
+    if (reelVisit) {
+      openingVisit=false;
+      pullback=0;
+      arrivalTime=null;
+      clearReelPause();
       showRoute(1);
       return;
     }
     if (h === "read") {
       openingVisit = false;
-      const restored =
-        state.lineHash === activeHash && Number.isFinite(state.linePosition);
+      const restored = state.lineHash === activeHash && Number.isFinite(state.linePosition);
       showRoute(restored ? state.linePosition : Number(saved.position) || 0);
       if (!restored && (state.startAt || !(saved.position > 0))) {
-        const mark =
-          score.marks.find((m) => m.page === state.startAt) || score.marks[0];
+        const mark = score.marks.find(m => m.page === state.startAt) || score.marks[0];
         pendingLanding = Boolean(state.startAt);
         moveTo(coordFor(mark), false);
       }
+      if(fromCollection) turnPage(view,false);
       return;
     }
     const round = /^round-(\d+)$/.exec(h),
@@ -1938,12 +1456,12 @@
     }
     showDetail(n);
   }
-  $("#shortcut").addEventListener("click", (e) => {
+  $("#shortcut").addEventListener("click", e => {
     if (!plainClick(e)) return;
     e.preventDefault();
     exitToCollection();
   });
-  brand.addEventListener("click", (e) => {
+  brand.addEventListener("click", e => {
     if (!plainClick(e)) return;
     e.preventDefault();
     suspend();
@@ -1951,7 +1469,7 @@
   });
   $("#skip-opening").addEventListener("click", () => window.SeasonCover.skip());
   $("#detail-close").addEventListener("click", closePassage);
-  detail.addEventListener("cancel", (e) => {
+  detail.addEventListener("cancel", e => {
     e.preventDefault();
     closePassage();
   });
@@ -1966,17 +1484,25 @@
     if (b.id === "pause") pause();
     if (b.id === "accessible-passage") openPassage(currentMark().page);
     if (b.id === "depart") {
-      const resume =
-        !["#start", "#garage"].includes(activeHash) && saved.position > 0;
+      const resume = !["#start", "#garage"].includes(activeHash) && saved.position > 0;
       leaveOpening();
-      moveTo(
-        resume ? saved.position * limit : coordFor(score.marks[0]),
-        !resume,
-      );
+      moveTo(resume ? saved.position * limit : coordFor(score.marks[0]), !resume);
+    }
+    if(b.id==="reel-pause" && arrivalTime!==null){
+      if(reelPaused){
+        arrivalTime += performance.now()-pauseAt;
+        clearReelPause(); requestPaint();
+      }else{
+        reelPaused=true; pauseAt=performance.now();
+        b.textContent="Resume reel"; b.setAttribute("aria-pressed","true");
+      }
     }
     if (b.id === "ending" && cam >= limit - 14) {
-      finished = true;
-      exitToCollection("#collection/story");
+      if(reelVisit) exitToCollection("#collection/story");
+      else if (finished || frontier > 0.995) {
+        finished = true;
+        exitToCollection("#collection/story");
+      } else moveTo(Math.max(0, frontier * limit - W * 0.1), false);
     }
     if (action === "continue") rest.close();
     if (action === "spread" && !openingVisit) openPassage(currentMark().page);
@@ -2001,11 +1527,6 @@
       e.altKey
     )
       return;
-    if (!plates.hidden && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-      e.preventDefault();
-      roll(e.key === "ArrowLeft" ? -1 : 1);
-      return;
-    }
     if (e.key === "Escape") {
       e.preventDefault();
       pause();
@@ -2041,18 +1562,21 @@
         !e.cancelable ||
         e.ctrlKey ||
         e.metaKey ||
-        document.querySelector("dialog[open]") ||
+      document.querySelector("dialog[open]") ||
         window.visualViewport?.scale > 1.01
       )
         return;
       const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
-      const units = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? H : 1;
-      const delta = units * (horizontal ? e.deltaX : e.deltaY);
-      if (!delta) return;
-      e.preventDefault();
+      if (!horizontal && !e.deltaY) return;
       stop();
-      window.scrollBy(0, delta);
-      requestPaint();
+      // Keep the browser's compositor-driven vertical input (including
+      // trackpad inertia). Only map genuinely horizontal gestures to distance.
+      if (horizontal) {
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? W : 1;
+        e.preventDefault();
+        window.scrollBy(0,unit*e.deltaX/factor);
+        requestPaint();
+      }
     },
     { passive: false },
   );
@@ -2061,10 +1585,17 @@
     "touchstart",
     (e) => {
       stop();
-      const t = e.touches[0];
       touch =
         e.touches.length === 1
-          ? { x: t.clientX, y: t.clientY, pos: scrollY, axis: null }
+          ? {
+              x: e.touches[0].clientX,
+              y: e.touches[0].clientY,
+              pos: scrollY,
+              axis: "",
+              last: performance.now(),
+              previous: 0,
+              speed: 0,
+            }
           : null;
     },
     { passive: true },
@@ -2072,41 +1603,50 @@
   view.addEventListener(
     "touchmove",
     (e) => {
-      if (e.touches.length !== 1 || window.visualViewport?.scale > 1.01)
+      if (e.touches.length !== 1) {
         touch = null;
-      if (!touch) return;
-      const t = e.touches[0],
-        dx = touch.x - t.clientX,
-        dy = touch.y - t.clientY;
-      if (!touch.axis && Math.max(Math.abs(dx), Math.abs(dy)) > 5)
-        touch.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
-      if (!touch.axis) return;
-      if (e.cancelable) e.preventDefault();
-      lastGesture = performance.now();
-      scrollTo(0, touch.pos + (touch.axis === "x" ? dx : dy));
-      requestPaint();
+        return;
+      }
+      if (!touch || window.visualViewport?.scale > 1.01) return;
+      const dx = touch.x - e.touches[0].clientX,
+        dy = touch.y - e.touches[0].clientY;
+      if (!touch.axis && Math.max(Math.abs(dx), Math.abs(dy)) > 7)
+        touch.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y";
+      if (touch.axis) lastGesture = performance.now();
+      if (touch.axis === "x") {
+        const now = performance.now();
+        touch.speed = mix(
+          touch.speed,
+          (dx - touch.previous) / Math.max(8, now - touch.last),
+          0.55,
+        );
+        touch.previous = dx;
+        touch.last = now;
+        if (e.cancelable) e.preventDefault();
+        scrollTo(0, touch.pos + dx / factor);
+        requestPaint();
+      }
     },
     { passive: false },
   );
   view.addEventListener(
     "touchend",
-    (e) => {
-      if (touch?.axis && e.cancelable) e.preventDefault();
+    () => {
+      if (
+        touch?.axis === "x" &&
+        !motion.matches &&
+        performance.now() - touch.last < 80
+      ) {
+        moveTo(
+          scrollY * factor + clamp(touch.speed * 115, -W * 0.47, W * 0.47),
+        );
+      }
       touch = null;
     },
-    { passive: false },
+    { passive: true },
   );
-  view.addEventListener("touchcancel", () => {
-    touch = null;
-  });
-
   function recordTravel(position) {
-    if (
-      !openingVisit &&
-      !pendingLanding &&
-      limit &&
-      position <= frontier * limit + W * 1.85
-    )
+    if (!openingVisit && !reelVisit && !pendingLanding && limit && position <= frontier * limit + W * 1.85)
       frontier = Math.max(frontier, clamp(position / limit, 0, 1));
   }
   addEventListener(
@@ -2156,16 +1696,14 @@
   motion.addEventListener("change", () => {
     stop();
     selectCar(selected);
-    if (mode === "route") arrange();
+    if(mode==="route") arrange();
   });
   addEventListener("season-cover-pose", () => {
     if (mode === "route" && W && cam < 1) drawVehicle(carAnchor());
   });
-  if (!["#start", "#garage"].includes(location.hash))
-    window.SeasonCover.start(false);
-  addEventListener("pageshow", (e) => {
-    if (e.persisted && ["#start", "#garage"].includes(location.hash))
-      readLocation();
+  if (!["#start", "#garage"].includes(location.hash)) window.SeasonCover.start(false);
+  addEventListener("pageshow", e => {
+    if (e.persisted && ["#start", "#garage"].includes(location.hash)) readLocation();
   });
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   selectCar(selected);

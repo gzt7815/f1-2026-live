@@ -1,29 +1,51 @@
 --- a/index.html
 +++ b/index.html
-@@ -37,21 +37,22 @@
+@@ -37,7 +37,8 @@
      </style>
      <link rel="stylesheet" href="icons.css" />
      <link rel="stylesheet" href="brand.css" />
 -    <link rel="stylesheet" href="line.css?edition=finish-print" />
-+    <link rel="stylesheet" href="line.css?edition=silverstone-drive" />
++    <link rel="stylesheet" href="line.css?edition=editorial-cadence" />
++    <link rel="stylesheet" href="chapters.css?v=editorial-cadence" />
      <link rel="stylesheet" href="cover.css?edition=unified-collection" />
      <link rel="stylesheet" href="collection.css?v=event-menu" />
      <link rel="stylesheet" href="photo-viewer.css" />
-     <link rel="preload" href="assets/cover/lettering.svg" as="image" />
-+    <link rel="stylesheet" href="chapters.css?v=silverstone-drive" />
-     <script defer src="assets/cover/portrait.js"></script>
-     <script defer src="cover.js?edition=windowed"></script>
-     <script defer src="assets/sequence/book.js"></script>
--    <script defer src="line-score.js?edition=finish-print"></script>
-+    <script defer src="line-score.js?edition=silverstone-drive"></script>
-     <script defer src="photo-viewer.js"></script>
+@@ -50,8 +51,8 @@
      <script defer src="engineering.js?v=collection"></script>
      <script defer src="collection.js?v=event-menu"></script>
      <script defer src="assets/circuit/silverstone.js"></script>
 -    <script defer src="lap-camera.js?edition=finish-print"></script>
 -    <script defer src="line.js?edition=finish-print"></script>
-+    <script defer src="lap-camera.js?edition=silverstone-drive"></script>
-+    <script defer src="line.js?edition=silverstone-drive"></script>
++    <script defer src="lap-camera.js?edition=editorial-cadence"></script>
++    <script defer src="line.js?edition=editorial-cadence"></script>
    </head>
    <body>
      <main id="runway" aria-label="The 2026 season">
+@@ -123,16 +124,22 @@
+             </button>
+           </div>
+         </section>
++        <div class="chapter-flash" hidden aria-hidden="true">
++          <span class="chapter-flash-number"></span><span class="chapter-flash-rule"></span>
++        </div>
+         <figure id="finish-plates" hidden>
+           <div class="film-gate" aria-hidden="true">
+             <div class="film-transport">
+-              <img data-plate="assets/album/p03-1.webp" alt="" />
+-              <img data-plate="assets/album/p34-1.webp" alt="" />
+-              <img data-plate="assets/album/p44-1.webp" alt="" />
+-              <img data-plate="assets/album/p20-2.webp" alt="" />
++              <img data-plate="assets/album/p03-1.webp" data-memory="Winter testing · Barcelona" alt="" />
++              <img data-plate="assets/album/p09-1.webp" data-memory="The opening round · Melbourne" alt="" />
++              <img data-plate="assets/album/p15-1.webp" data-memory="The first cracks · Montréal" alt="" />
++              <img data-plate="assets/album/p34-1.webp" data-memory="The title · Mexico City" alt="" />
++              <img data-plate="assets/album/p44-1.webp" data-memory="The last word · Abu Dhabi" alt="" />
++              <img data-plate="assets/album/p20-2.webp" data-memory="The podium · Silverstone" alt="The British Grand Prix podium at Silverstone" />
+             </div>
+           </div>
+-          <figcaption>The podium <span>Silverstone, 5 July 2026</span></figcaption>
++          <figcaption><em>The podium · Silverstone</em><span>British Grand Prix</span></figcaption>
++          <button id="reel-pause" type="button" aria-pressed="false" hidden>Pause reel</button>
+         </figure>
+         <section id="lap-caption" hidden aria-labelledby="lap-name">
+           <p class="eyebrow">The circuit you just traced</p>
