@@ -15,7 +15,7 @@ window.createLapCamera = function ({
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const mix = (a, b, t) => a + (b - a) * t;
   const ease = (t) => t * t * (3 - 2 * t);
-  const mobile = w <= h * 1.08;
+  const mobile = w < 650;
   const finalAngle = 0.44,
     fc = Math.cos(finalAngle),
     fs = Math.sin(finalAngle);
@@ -30,8 +30,8 @@ window.createLapCamera = function ({
     y0 = Math.min(...ys),
     y1 = Math.max(...ys);
   const plot = mobile
-    ? { x: 0.50 * w, y: 0.335 * h, w: 0.84 * w, h: 0.39 * h }
-    : { x: 0.30 * w, y: 0.5 * h, w: 0.49 * w, h: 0.68 * h };
+    ? { x: 0.5 * w, y: 0.203 * h, w: 0.75 * w, h: 0.19 * h }
+    : { x: 0.295 * w, y: 0.355 * h, w: 0.45 * w, h: 0.41 * h };
   const fit = Math.min(plot.w / (x1 - x0), plot.h / (y1 - y0));
   const gateScreen = {
     x: plot.x - ((x0 + x1) * fit) / 2,
@@ -70,7 +70,14 @@ window.createLapCamera = function ({
     const join = ease(clamp((distance - gate) / (w * 0.78), 0, 1));
     return {
       x: x - mix(anchor, w * (0.48 - 0.12 * Math.cos(heading)), join),
-      y: y - mix(entryHeight, h * (0.5 - 0.11 * Math.sin(heading)), join),
+      y:
+        y -
+        mix(
+          entryHeight,
+          h *
+            (0.5 - Math.min(0.11, h < 510 ? 0.025 : 0.11) * Math.sin(heading)),
+          join,
+        ),
     };
   }
   function directionAt(station) {
@@ -152,8 +159,10 @@ window.createLapCamera = function ({
     if (Math.abs(delta) > 0.26) bends.push({ metres, delta });
   }
   const apexes = [];
-  for (const bend of bends.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))) {
-    if (apexes.some(p => Math.abs(p.metres - bend.metres) < 92)) continue;
+  for (const bend of bends.sort(
+    (a, b) => Math.abs(b.delta) - Math.abs(a.delta),
+  )) {
+    if (apexes.some((p) => Math.abs(p.metres - bend.metres) < 92)) continue;
     apexes.push(bend);
   }
   const kerbs = apexes.map(({ metres, delta }) => {
@@ -165,5 +174,14 @@ window.createLapCamera = function ({
       side: Math.sign(delta),
     };
   });
-  return { frame, mount, directionAt, roadPoint: world, gate, finish, dock, kerbs };
+  return {
+    frame,
+    mount,
+    directionAt,
+    roadPoint: world,
+    gate,
+    finish,
+    dock,
+    kerbs,
+  };
 };
