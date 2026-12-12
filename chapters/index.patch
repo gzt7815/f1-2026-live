@@ -4,7 +4,7 @@
      <link rel="stylesheet" href="icons.css" />
      <link rel="stylesheet" href="brand.css" />
      <link rel="stylesheet" href="line.css?edition=finish-print" />
-+    <link rel="stylesheet" href="chapters.css?v=monaco-handoff" />
++    <link rel="stylesheet" href="chapters.css?v=film-and-folio" />
      <link rel="stylesheet" href="cover.css?edition=unified-collection" />
      <link rel="stylesheet" href="collection.css?v=event-menu" />
      <link rel="stylesheet" href="photo-viewer.css" />
@@ -14,12 +14,12 @@
      <script defer src="assets/circuit/silverstone.js"></script>
 -    <script defer src="lap-camera.js?edition=finish-print"></script>
 -    <script defer src="line.js?edition=finish-print"></script>
-+    <script defer src="lap-camera.js?edition=monaco-handoff"></script>
-+    <script defer src="line.js?edition=monaco-handoff"></script>
++    <script defer src="lap-camera.js?edition=film-and-folio"></script>
++    <script defer src="line.js?edition=film-and-folio"></script>
    </head>
    <body>
      <main id="runway" aria-label="The 2026 season">
-@@ -123,23 +124,12 @@
+@@ -123,23 +124,20 @@
              </button>
            </div>
          </section>
@@ -34,14 +34,23 @@
 -          </div>
 -          <figcaption>The podium <span>Silverstone, 5 July 2026</span></figcaption>
 -        </figure>
++        <div id="finish-memory" hidden aria-hidden="true">
++          <img data-shot="p03-1" data-compact="assets/photos/p03-1.webp" data-full="assets/album/p03-1.webp" width="2480" height="1069" style="--plate-ratio:2.319925" alt="" decoding="async">
++          <img data-shot="p09-1" data-compact="assets/photos/p09-1.webp" data-full="assets/album/p09-1.webp" width="2480" height="950" style="--plate-ratio:2.610526" alt="" decoding="async">
++          <img data-shot="p18-2" data-compact="assets/photos/p18-2.webp" data-full="assets/album/p18-2.webp" width="2480" height="1431" style="--plate-ratio:1.733054" alt="" decoding="async">
++          <img data-shot="p34-1" data-compact="assets/photos/p34-1.webp" data-full="assets/album/p34-1.webp" width="2480" height="950" style="--plate-ratio:2.610526" alt="" decoding="async">
++          <img data-shot="p42-1" data-compact="assets/photos/p42-1.webp" data-full="assets/album/p42-1.webp" width="2480" height="1149" style="--plate-ratio:2.158399" alt="" decoding="async">
++          <img data-shot="p44-2" data-compact="assets/photos/p44-2.webp" data-full="assets/album/p44-2.webp" width="2480" height="1399" style="--plate-ratio:1.772695" alt="" decoding="async">
++          <img data-shot="p20-2" data-compact="assets/photos/p20-2.webp" data-full="assets/album/p20-2.webp" width="2480" height="1190" style="--plate-ratio:2.084034" alt="" decoding="async">
++        </div>
          <section id="lap-caption" hidden aria-labelledby="lap-name">
 -          <p class="eyebrow">The circuit you just traced</p>
 +          <p class="eyebrow">The line you drove</p>
            <h2 id="lap-name">Silverstone<span>.</span></h2>
            <p class="lap-distance">5.891 km <i> / </i> 18 turns <i> / </i> Clockwise</p>
-           <p class="lap-result">British Grand Prix · 5 July 2026</p>
+-          <p class="lap-result">British Grand Prix · 5 July 2026</p>
 -          <p class="lap-drivers"><b>01</b> Charles Leclerc <b>03</b> Lewis Hamilton</p>
-+
++          <p class="lap-result">Leclerc <b>P1</b> <i> / </i> Hamilton <b>P3</b></p>
          </section>
          <button id="ending" hidden class="word">
            Open your collection <span>⟶</span>

@@ -6,10 +6,137 @@
 #lap-caption{top:77%;left:5.9%;width:60%;}
 #lap-name{font-size:clamp(32px,5.2vw,86px);}
 #lap-caption .lap-result{margin-top:.45rem;}
-#view.approaching-chapter .mast::before {
-  content:"";position:absolute;inset:-32px -5.5vw -9px;z-index:-1;pointer-events:none;
-  background:linear-gradient(var(--mast-paper,#1d2328) 48%,transparent);
-}
-
 @media(max-width:649px){#lap-caption{top:69%;left:7%;width:86%;}}
 @media(max-height:505px) and (min-aspect-ratio:1/1){#lap-caption{top:73%;left:5%;width:56%;}#lap-name{font-size:clamp(24px,3.75vw,44px);}}
+
+/* Grey afterimages printed behind the same car and track. The mask takes
+   the edges out of the original photographs without framing them as cards. */
+#finish-memory[hidden] { display: none; }
+#finish-memory {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+#finish-memory img {
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  width: min(105vw, calc(92svh * var(--plate-ratio)));
+  height: auto;
+  max-width: none;
+  display: block;
+  opacity: 0;
+  transform-origin: center;
+  filter: grayscale(1) brightness(.72) contrast(1.12);
+  mask-image: linear-gradient(90deg,transparent 0%,#000 16%,#000 84%,transparent 100%),
+              linear-gradient(0deg,transparent 0%,#000 17%,#000 83%,transparent 100%);
+  mask-composite: intersect;
+}
+#view.finish-memory-live #track-controls { visibility: hidden; }
+#lap-caption { left: 6%; top: 75%; width: 55%; }
+#lap-caption .lap-result i { font-style: normal; opacity: .65; padding: 0 .2em; }
+#lap-caption .lap-result b { font-weight: 600; }
+
+@media(max-width:649px) {
+  #finish-memory img {
+    width: min(116vw,calc(85svh * var(--plate-ratio)));
+    top: 44%;
+    mask-image: linear-gradient(90deg,transparent 0%,#000 13%,#000 87%,transparent 100%),
+                linear-gradient(0deg,transparent 0%,#000 16%,#000 84%,transparent 100%);
+  }
+  #lap-caption { left: 7%; width: 86%; top: 72%; }
+  #lap-name { font-size: clamp(27px,8.2vw,46px); }
+  .lap-distance { font-size: clamp(14px,4.0vw,21px); }
+  #lap-caption .lap-result { margin-top: .35rem; }
+}
+@media(max-height:505px) and (min-aspect-ratio:1/1) {
+  #lap-caption { top: 71%; width: 50%; }
+  #lap-name { font-size: clamp(21px,4.0vw,43px); }
+  #lap-caption .lap-result { margin-top: .22rem; }
+}
+
+/* An ivory index sheet turns onto the same desk as the lap. The brand is an
+   existing shared element: it stays put while the rooms move around it. */
+html[data-folio-mark] :is(.mast, .lib-mast) .site-brand { view-transition-name: folio-identity; }
+html[data-folio-turn]::view-transition { background: #292a2a; pointer-events: none; }
+html[data-folio-turn]::view-transition-group(root) { animation: none; }
+html[data-folio-turn]::view-transition-image-pair(root) { isolation: isolate; }
+html[data-folio-turn]::view-transition-old(root),
+html[data-folio-turn]::view-transition-new(root) {
+  animation-duration: 770ms;
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+}
+html[data-folio-turn="in"]::view-transition-old(root),
+html[data-folio-turn="out"]::view-transition-new(root) {
+  z-index: 0;
+  transform-origin: 40% 28%;
+  animation-name: folio-desk;
+  animation-timing-function: cubic-bezier(.25,.60,.30,1);
+}
+html[data-folio-turn="in"]::view-transition-new(root),
+html[data-folio-turn="out"]::view-transition-old(root) {
+  z-index: 1;
+  transform-origin: 38% 24%;
+  animation-name: folio-paper;
+  animation-timing-function: linear;
+}
+html[data-folio-turn="out"]::view-transition-old(root),
+html[data-folio-turn="out"]::view-transition-new(root) { animation-direction: reverse; }
+@keyframes folio-desk {
+  from { transform: none; filter: brightness(1); }
+  to { transform: translate3d(-1.8%, -1.1%, 0) scale(.956); filter: brightness(.59); }
+}
+@keyframes folio-paper {
+  0% {
+    opacity: 0;
+    transform: var(--folio-lift, translate3d(24%, 17%, 0) rotate(2.3deg) scale(.835));
+    box-shadow: 0 0 0 transparent;
+  }
+  15% {
+    opacity: 1;
+    transform: var(--folio-glide, translate3d(17%, 11%, 0) rotate(1.7deg) scale(.89));
+    box-shadow: 0 .9rem 3rem #18151244, 0 0 0 1px #d4d0c4;
+    animation-timing-function: cubic-bezier(.26,.40,.30,1);
+  }
+  67% {
+    opacity: 1;
+    transform: translate3d(1.6%, .9%, 0) rotate(.15deg) scale(.989);
+    box-shadow: 0 .32rem 1.6rem #1815122b, 0 0 0 1px #d4d0c4;
+    animation-timing-function: cubic-bezier(.16,.54,.25,1);
+  }
+  100% { opacity: 1; transform: none; box-shadow: 0 0 0 transparent; }
+}
+html[data-folio-turn]::view-transition-group(folio-identity) {
+  z-index: 2;
+  animation-duration: 770ms;
+  animation-timing-function: cubic-bezier(.24,.70,.23,1);
+}
+html[data-folio-turn]::view-transition-old(folio-identity),
+html[data-folio-turn]::view-transition-new(folio-identity) {
+  animation-duration: 770ms;
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+}
+html[data-folio-turn="in"]::view-transition-old(folio-identity),
+html[data-folio-turn="out"]::view-transition-new(folio-identity) { animation-name: folio-mark-leave; }
+html[data-folio-turn="in"]::view-transition-new(folio-identity),
+html[data-folio-turn="out"]::view-transition-old(folio-identity) { animation-name: folio-mark-arrive; }
+html[data-folio-turn="out"]::view-transition-old(folio-identity),
+html[data-folio-turn="out"]::view-transition-new(folio-identity) { animation-direction: reverse; }
+@keyframes folio-mark-leave { 0%, 48% { opacity: 1; } 69%, 100% { opacity: 0; } }
+@keyframes folio-mark-arrive { 0%, 48% { opacity: 0; } 69%, 100% { opacity: 1; } }
+@media (max-width: 649px) {
+  html[data-folio-turn] {
+    --folio-lift: translate3d(13%, 21%, 0) rotate(1.7deg) scale(.86);
+    --folio-glide: translate3d(9%, 14%, 0) rotate(1.2deg) scale(.905);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-folio-turn]::view-transition-group(*),
+  html[data-folio-turn]::view-transition-old(*),
+  html[data-folio-turn]::view-transition-new(*) { animation-duration: 1ms; }
+}
