@@ -30,8 +30,8 @@ window.createLapCamera = function ({
     y0 = Math.min(...ys),
     y1 = Math.max(...ys);
   const plot = mobile
-    ? { x: 0.50 * w, y: 0.235 * h, w: 0.75 * w, h: 0.255 * h }
-    : { x: 0.295 * w, y: 0.355 * h, w: 0.45 * w, h: 0.41 * h };
+    ? { x: 0.50 * w, y: 0.435 * h, w: 0.84 * w, h: 0.48 * h }
+    : { x: 0.50 * w, y: 0.445 * h, w: 0.74 * w, h: 0.62 * h };
   const fit = Math.min(plot.w / (x1 - x0), plot.h / (y1 - y0));
   const gateScreen = {
     x: plot.x - ((x0 + x1) * fit) / 2,

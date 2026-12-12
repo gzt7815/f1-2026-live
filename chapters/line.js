@@ -63,7 +63,7 @@
     travelPosition = 0,
     lastFrame = 0;
   let openingVisit = true, reelVisit = false, snapCamera = true;
-  let chapterMark = null;
+  let chapterMark = null, previousChapter = undefined, previousReading = null, sweep = null;
   const chapterFlash = $(".chapter-flash");
   let activeHash = location.hash;
   const make = (tag, cls, text) => {
@@ -86,17 +86,30 @@
   let lastGesture = -Infinity;
   const byPage = (n) => pages[n - 1];
   const chapters = score.marks.filter(m => [8, 17, 24, 33].includes(m.page));
-  const chapterNumeral = ["01", "02", "03", "04"];
   function showChapter() {
     const reading = cam + W * (small ? .045 : .15);
-    const current = chapters.findLast(m => pixel(m.x) <= reading);
+    const current = chapters.findLast(m => pixel(m.x) <= reading) || null;
     const nearest = motion.matches || pullback || openingVisit
-      ? null : chapters.find(m => Math.abs(pixel(m.x) - reading) < W * .38);
+      ? null : chapters.find(m => Math.abs(pixel(m.x) - reading) < W * .53);
+    const forward=previousReading===null||reading>=previousReading;
+    if(nearest&&!motion.matches&&previousChapter!==undefined&&previousChapter!==current&&previousReading!==null&&Math.abs(previousReading-reading)<W*.36){
+      sweep?.cancel();
+      const angle=camera.directionAt(pixel(nearest.x)+carAnchor(cam)-W*(small?.045:.15));
+      const veil=$(".chapter-sweep");
+      veil.style.setProperty("--lap-seam",String(90+angle*180/Math.PI)+"deg");
+      const entry=forward?-28:28;
+      sweep=veil.animate([
+        {opacity:0,transform:`translateX(${entry}%)`},
+        {opacity:.69,offset:.32},
+        {opacity:0,transform:`translateX(${-entry}%)`}
+      ],{duration:760,easing:"cubic-bezier(.19,.48,.27,1)"});
+    }
+    previousChapter=current; previousReading=reading;
     if (nearest !== chapterMark) {
       chapterMark = nearest;
       chapterFlash.hidden = !nearest;
       view.classList.toggle("chapter-crossing",Boolean(nearest));
-      if (nearest) chapterFlash.firstElementChild.textContent = chapterNumeral[chapters.indexOf(nearest)];
+      if (nearest) chapterFlash.firstElementChild.textContent = ["I","II","III","IV"][chapters.indexOf(nearest)];
     }
     if (nearest) {
       const t=clamp((reading-pixel(nearest.x))/(W*.76)+.5,0,1);
@@ -271,68 +284,83 @@
     world.insertBefore(el, world.querySelector(".item"));
     return { el, x, src };
   });
-  // On these two-dimensional spreads a print at the next bend may sit over
-  // the previous stop. Set its mount once, keeping ink and parking places
-  // clear without moving a print relative to the road as the reader drives.
+  // Park each photograph in an unused slot on the same continuous canvas.
+  // All mounts share one affine projection: disjoint world rectangles remain
+  // disjoint at every scroll position, including where the route doubles back.
   function placePrints() {
-    const clearance = W * (small ? 0.075 : 0.038);
-    const reservations = score.marks.map(mark => {
-      const parking = coordFor(mark);
-      const c = camera.roadPoint(parking + carAnchor(parking));
-      return { station: parking, x: c.x - clearance, y: c.y - clearance,
-        w: 2 * clearance, h: 2 * clearance };
+    const padX=W*(small?.041:.046), padY=H*.088, floor=H*.905;
+    const air=Math.max(8,Math.min(W,H)*.020);
+    const intersects=(x,y,w,h,r)=>x<r.x+r.w+air&&x+w>r.x-air&&y<r.y+r.h+air&&y+h>r.y-air;
+    const reserved=textNodes.map(n=>{
+      const e=n.element,scale=parseFloat(e.style.scale)||1,hh=e.offsetHeight*scale;
+      return {x:n.mount.x+n.left,y:n.mount.y+e.offsetTop+(e.style.bottom?e.offsetHeight-hh:0),w:n.width*scale,h:hh};
     });
-    for (const n of textNodes) {
-      const e = n.element;
-      const scale = parseFloat(e.style.scale) || 1;
-      const h = e.offsetHeight * scale;
-      const top = n.mount.y + e.offsetTop + (e.style.bottom ? e.offsetHeight - h : 0);
-      reservations.push({ station: n.station, x: n.mount.x + n.left - 4, y: top - 4,
-        w: n.width * scale + 8, h: h + 8 });
-    }
-    for (const n of nodes.filter(n => n.image)) {
-      // These mounts already reserve distinct title/photograph lanes.
-      if (chapters.some(m=>m.page===n.item.page)) continue;
-      const w = n.width, h = n.element.offsetHeight;
-      const x = n.mount.x + n.left, y = n.mount.y + n.element.offsetTop;
-      const nearby = reservations.filter(r => Math.abs(r.station - n.station) < W * 2.4 &&
-        r.x + r.w > x - W * 0.55 && r.x < x + w + W * 0.55 &&
-        r.y + r.h > y - H * 0.32 && r.y < y + h + H * 0.32);
-      const overlap = (dx, dy) => nearby.reduce((total, r) => {
-        const width = Math.max(0, Math.min(x + dx + w, r.x + r.w) - Math.max(x + dx, r.x));
-        const height = Math.max(0, Math.min(y + dy + h, r.y + r.h) - Math.max(y + dy, r.y));
-        return total + width * height / Math.min(r.w * r.h, w * h);
-      }, 0);
-      const atStop = n.station - W * (small ? .045 : .15);
-      const screenX = n.left - atStop;
-      const isHero = n.item.index === 0 && Math.abs(n.left - n.station) < W * .66;
-      const padding = W * (small ? .036 : .048);
-      const minX = padding - screenX, maxX = W - padding - screenX - w;
-      const top = n.element.offsetTop;
-      const minY = H * .075 - top, maxY = H * .93 - top - h;
-      const safeX = v => isHero && minX <= maxX ? clamp(v,minX,maxX) : v;
-      const safeY = v => isHero && minY <= maxY ? clamp(v,minY,maxY) : v;
-      let moveX=safeX(0), moveY=safeY(0);
-      const scoreMount = (dx,dy) => {
-        const crop = Math.max(0, H * .065 - top - dy, top + dy + h - H * .945) / h;
-        return 6 * overlap(dx,dy) + Math.hypot(dx/W,dy/H) + crop*2;
-      };
-      let best = scoreMount(moveX,moveY);
-      if (!best) continue;
-      const xs = [0], ys = [0];
-      for (const r of nearby) {
-        xs.push(r.x - x - w - 2, r.x + r.w - x + 2);
-        ys.push(r.y - y - h - 2, r.y + r.h - y + 2);
+    const shots=nodes.filter(n=>n.image);
+    const isLead=n=>n.item.index===0&&Math.abs(pixel(n.item.x)-n.station)<W*.69;
+    const isAct=n=>chapters.some(m=>m.page===n.item.page);
+    const frameAt=(station,preferred)=>{
+      const park=clamp(station-W*(small?.045:.15),W*.84,limit-W*.28);
+      const m=camera.mount(park+W*(small?.045:.15));
+      return {park,x:m.x+park,y:m.y,shift:Math.abs(station-preferred)/W};
+    };
+    const ordered=[...shots].sort((a,b)=>(isAct(b)-isAct(a))||(isLead(b)-isLead(a))||a.item.x-b.item.x);
+    for (const n of ordered) {
+      const e=n.element,photo=n.image;
+      const [a,b,c,d]=n.data.box;
+      const aspect=(c-a)/(d-b);
+      const lead=isLead(n), act=isAct(n), portrait=aspect<1.0;
+      const baseX=n.mount.x+n.left, baseY=n.mount.y+e.offsetTop;
+      const desired=lead?n.station:pixel(n.item.x);
+      const xCap=small?.91:act?.58:lead?.64:.54;
+      const yCap=small?(portrait?.49:.37):act?(portrait?.60:.54):(portrait?.56:.47);
+      const preferredW=Math.min(W*xCap,H*yCap*aspect);
+      const note=n.item.caption ? (small ? 20 : 22) : 0;
+      let choice=null;
+      const offsets=act?[0,-.18,.20,-.40,.42]:[0,-.20,.22,-.43,.47,-.68,.72,-.96,1.02,-1.26,1.33,-1.7,1.74,2.02,-2.02,-2.38,2.45];
+      const frames=offsets.map(o=>frameAt(desired+o*W,desired));
+      for(const scale of [1,.96,.90,.84,.78,.72,.65,.58,.51]){
+        const w=preferredW*scale, photoHeight=w/aspect,h=photoHeight+note;
+        for(const f of frames){
+          if(act && f.shift > .01 && choice?.scale>=.84) continue;
+          const xl=f.x+padX, xr=f.x+W-padX-w;
+          const yt=f.y+padY, yb=f.y+floor-h;
+          if (xr<xl||yb<yt) continue;
+          const near=reserved.filter(r=>intersects(xl,yt,xr-xl+w,yb-yt+h,r));
+          const desireX=act?baseX:clamp(baseX,xl,xr);
+          const desireY=act?baseY:clamp(baseY,yt,yb);
+          const xs=[desireX,xl,xr,(xl+xr)/2];
+          const ys=[desireY,yt,yb,(yt+yb)/2];
+          for(const r of near){
+            if(r.x>=xl-air-w&&r.x<=xr+w+air)xs.push(r.x-w-air-.5,r.x+r.w+air+.5);
+            if(r.y>=yt-air-h&&r.y<=yb+h+air)ys.push(r.y-h-air-.5,r.y+r.h+air+.5);
+          }
+          const uniqX=[...new Set(xs.map(z=>clamp(z,xl,xr)))],uniqY=[...new Set(ys.map(z=>clamp(z,yt,yb)))];
+          for(const x of uniqX) for(const y of uniqY){
+            if(near.some(r=>intersects(x,y,w,h,r)))continue;
+            const side=n.item.lane==="upper"?0.28:.60;
+            const ask=act?3:lead?.67:.51;
+            const cost=(1-scale)*13+f.shift*ask+
+              Math.abs(x-baseX)/W*(act?.92:.30)+
+              Math.abs(y-baseY)/H*(act?1.08:.38)+
+              Math.abs((y-f.y+h/2)/H-side)*.12;
+            if(!choice||cost<choice.cost)choice={x,y,w,h,photoHeight,park:f.park,scale,cost};
+          }
+        }
+        if(choice&&choice.scale>=.90&&choice.cost<.80) break;
       }
-      for (const xCandidate of xs) for (const yCandidate of ys) {
-        const dx=safeX(xCandidate), dy=safeY(yCandidate);
-        if (Math.abs(dx) > W * 0.55 || Math.abs(dy) > H * 0.32) continue;
-        const cost = scoreMount(dx,dy);
-        if (cost < best) { best = cost; moveX = dx; moveY = dy; }
-      }
-      n.element.style.translate = (n.mount.x + moveX) + "px " + (n.mount.y + moveY) + "px";
-      n.inkSample.x += moveX;
-      n.inkSample.y += moveY;
+      // Content is never cut or piled up when an exceptionally narrow
+      // viewport cannot fit everything. It stays in its original race reader.
+      n.photoPark=choice?.park??null;
+      e.dataset.folio=String(n.item.page)+"."+String(n.item.index+1);
+      e.dataset.park=choice?String(choice.park):"";
+      e.dataset.scale=choice?choice.scale.toFixed(2):"";
+      if(!choice){e.hidden=true;continue;}
+      e.hidden=false;
+      Object.assign(e.style,{left:choice.x+"px",top:choice.y+"px",bottom:"",width:choice.w+"px",height:choice.photoHeight+"px",translate:"none"});
+      n.inkSample={x:choice.x+choice.w/2,y:choice.y+choice.photoHeight/2};
+      n.layoutBounds={x:choice.x,y:choice.y,w:choice.w,h:choice.h};
+      reserved.push(n.layoutBounds);
+      photo.style.objectFit="contain";
     }
   }
   function arrange() {
@@ -340,7 +368,7 @@
     H = view.clientHeight;
     if (!W || !H) return;
     small = W < 650;
-    U = small ? W * 1.19 : Math.min(W * 0.77, H * 1.32);
+    U = small ? W * 1.36 : Math.min(W * 0.90, H * 1.43);
     origin = W * (small ? 1.06 : 1.035);
     dock = window.SeasonCover.getDock(W, H);
     mergeX = pixel(score.bends[0].x);
@@ -376,21 +404,19 @@
         const park = pixel(act.x) - W*(small ? .045 : .15);
         const margin = W*(small ? .075 : .085);
         let x = margin, y, power;
+        const openSide=act.page===8||act.page===24;
         if(data){
-          const [x0,y0,x1,y1]=data.box;
-          const aspect=(x1-x0)/(y1-y0);
-          x=small?margin:W*.535;
-          y=H*(small?.412:.25);
-          power=Math.min(W*(small?.85:.385),H*(small?.29:.48)*aspect);
+          const [x0,y0,x1,y1]=data.box,aspect=(x1-x0)/(y1-y0);
+          x=small?W*.05:W*(openSide?.53:.39);
+          y=H*(small?.36:openSide?.22:.325);
+          power=Math.min(W*(small?.91:.58),H*(small?.49:.60)*aspect);
           element.style.height=(power/aspect)+"px";
         }else if(item.style==="act"){
-          y=H*(small?.195: act.page===8||act.page===24 ? .142 : .23);
-          power=W*(small?.85:.425);
+          y=H*(small?.135:openSide?.15:.105);
+          power=W*(small?.88:openSide?.43:.78);
         }else{
-          const print=nodes.find(n=>n.item.page===item.page&&n.image);
-          const box=print.data.box, aspect=(box[2]-box[0])/(box[3]-box[1]);
-          y=small?H*.412+Math.min(W*.85/aspect,H*.29)+Math.max(14,H*.033):H*.56;
-          power=W*(small?.84:.345);
+          y=H*(small?.795:openSide?.57:.51);
+          power=W*(small?.87:openSide?.365:.28);
         }
         node.left=park+x;
         node.width=power;
@@ -549,45 +575,7 @@
     arrivalTime = null,
     arrivalZoom = 0;
   const caption = $("#lap-caption");
-  const plates = $("#finish-plates");
-  const transport = plates.querySelector(".film-transport");
-  const printCaption = plates.querySelector("figcaption");
-  const prints = [...transport.children];
-  let finishBeat = -1, reelPaused = false, pauseAt = null;
-  const finishDuration = 14200;
-  function showFinishPrints() {
-    if (limit - cam < W * 3) {
-      for (const img of prints) {
-        if (!img.hasAttribute("src")) {
-          img.src = img.dataset.plate;
-          img.decode().catch(() => {});
-        }
-      }
-    }
-    plates.hidden = pullback <= 0.045;
-    if (plates.hidden) return;
-    plates.style.opacity = smooth(clamp((pullback - 0.045) / 0.105, 0, 1));
-    const move = 1-smooth(clamp((pullback-.16)/.68,0,1));
-    plates.style.setProperty("--reel-offset",small?"0%":(-31*move)+"%");
-    plates.style.setProperty("--reel-scale",String(1+(small?.025:.18)*move));
-    // Six editorial beats, not a browse grid. Stagger the final podium so
-    // it arrives as the map finishes its pullback, then hold it indefinitely.
-    const travel = clamp((pullback - .105) / .79, 0, 1) * (prints.length - 1);
-    const index = Math.floor(travel), local=travel-index;
-    const blend = index >= prints.length-1 ? 0 : smooth(clamp((local-.60)/.40,0,1));
-    for(let i=0;i<prints.length;i++){
-      const w = i===index ? 1-blend : i===index+1 ? blend : 0;
-      prints[i].style.opacity = String(w);
-      prints[i].style.visibility = w ? "visible" : "hidden";
-    }
-    const beat=blend>.52?index+1:index;
-    if(beat!==finishBeat){
-      finishBeat=beat;
-      printCaption.firstElementChild.textContent=prints[beat].dataset.memory;
-      printCaption.lastElementChild.textContent=beat===5?"British Grand Prix":"0"+(beat+1)+" / 06";
-    }
-    printCaption.style.opacity = smooth(clamp((pullback-.08)/.14,0,1));
-  }
+  const finishDuration = 6250;
   function setShot(time, anchor) {
     const atFlag = cam >= limit - 2 && (reelVisit || finished || frontier > 0.995);
     if (atFlag) {
@@ -595,18 +583,20 @@
         arrivalTime = time;
         arrivalZoom = pullback;
       }
-      const clock = reelPaused && pauseAt !== null ? pauseAt : time;
-      const elapsed = clamp((clock - arrivalTime - 160) / finishDuration, 0, 1);
+      const elapsed = clamp((time - arrivalTime - 260) / finishDuration, 0, 1);
       pullback = motion.matches ? 1 : mix(arrivalZoom, 1, elapsed);
     } else {
       arrivalTime = null;
-      clearReelPause();
       pullback = motion.matches
         ? 0
         : Math.min(pullback, smooth(clamp(1 - (limit - cam) / (W * 0.84), 0, 1)));
     }
-    shot = camera.frame(cam + anchor, anchor, smooth(pullback));
-    return atFlag && pullback < 1 && !reelPaused;
+    const reveal=clamp((pullback-.10)/.90,0,1);
+    // Start the pullback gently, but let the first corners read before
+    // the last third of the shot instead of holding a straight for too long.
+    const optic = 1 - Math.pow(1 - smooth(reveal), 1.48);
+    shot = camera.frame(cam + anchor, anchor, optic);
+    return atFlag && pullback < 1;
   }
   function drawVehicle(anchor) {
     const coverPose = window.SeasonCover.getPose();
@@ -788,12 +778,6 @@
     }
     track.globalAlpha = 1;
   }
-  function clearReelPause() {
-    if(!reelPaused) return;
-    reelPaused=false; pauseAt=null;
-    $("#reel-pause").textContent="Pause reel";
-    $("#reel-pause").setAttribute("aria-pressed","false");
-  }
   function paint(time) {
     raf = 0;
     if (mode !== "route") return;
@@ -842,7 +826,7 @@
       mastInk = rightInk;
       mast.style.setProperty("--mast-ink", rightInk);
     }
-    const sceneAlpha = 1 - smooth(clamp(pullback / 0.62, 0, 1));
+    const sceneAlpha = reelVisit ? 0 : 1 - smooth(clamp(pullback / 0.16, 0, 1));
     world.style.opacity = foreground.style.opacity = String(sceneAlpha);
     foreground.inert = world.inert = sceneAlpha < 0.05;
     pit.style.transform = "translate3d(" + -cam + "px,0,0)";
@@ -864,14 +848,24 @@
     }
     nodes.forEach((n) => {
       const nearby =
-        n.left + n.width > visibleLeft &&
-        n.left < visibleRight &&
-        sceneAlpha > 0.001;
+        (n.image ? n.photoPark!==null&&n.photoPark>cam-W*1.75&&n.photoPark<cam+W*2.1 :
+          n.left+n.width>visibleLeft&&n.left<visibleRight) && sceneAlpha > 0.001;
       if (nearby !== n.visible) {
         n.element.style.visibility = nearby ? "" : "hidden";
         n.visible = nearby;
       }
       if (nearby) {
+        if(n.image&&n.layoutBounds){
+          const r=n.layoutBounds, a=shot.project({x:r.x,y:r.y}), b=shot.project({x:r.x+r.w,y:r.y+r.h});
+          const area=Math.max(1,(b.x-a.x)*(b.y-a.y));
+          const inFrame=Math.max(0,Math.min(W,b.x)-Math.max(0,a.x))*Math.max(0,Math.min(H,b.y)-Math.max(0,a.y))/area;
+          // Don't leave stray slices of adjacent pictures at the edge. The
+          // image stays uncropped; it eases into view when almost all fits.
+          const alpha=smooth(clamp((inFrame-.78)/.205,0,1));
+          n.element.style.opacity=String(alpha);
+          n.element.style.pointerEvents=alpha>.56?"":"none";
+          n.image.style.pointerEvents=alpha>.56?"":"none";
+        }
         const centre = shot.project(n.inkSample);
         const stock = inkAt(centre.x, centre.y);
         if (stock !== n.inkStock) {
@@ -919,23 +913,22 @@
         }
       }
       if (!n.image) return;
-      if (n.left + n.width > visibleLeft && n.left < visibleRight) {
+      if (n.photoPark!==null&&Math.abs(n.photoPark-cam)<W*2.7&&sceneAlpha>0.001) {
         if (!n.image.hasAttribute("src")) {
           n.image.src = n.data.src;
           n.image.decode().catch(() => {});
         }
       } else if (
         n.image.hasAttribute("src") &&
-        (n.left + n.width < cam - W * 3 || n.left > cam + W * 4)
+        (n.photoPark===null||Math.abs(n.photoPark-cam)>W*4)
       ) {
         n.image.removeAttribute("src");
       }
     });
     paintTrack();
     drawVehicle(anchor);
-    showFinishPrints();
     current = currentMark();
-    const where = pullback > .80 ? "Silverstone · British Grand Prix" : reelVisit ? "Season in review" :
+    const where = pullback > .80 ? "Silverstone · British Grand Prix" : reelVisit ? "The final camera" :
       cam < W * 0.54 ? "Personal edition" : chapterLabel ? chapterLabel + " / " + current.name : current.name;
     if (where !== lastActive) {
       $("#location").textContent = where;
@@ -947,7 +940,6 @@
     // A deep link or End key can visit the finish without completing the first drive.
     pendingLanding = false;
     const qualified = reelVisit || finished || frontier > 0.995;
-    $("#reel-pause").hidden = pullback < .11 || pullback >= .999 || motion.matches;
     caption.hidden = pullback < 0.55;
     caption.style.opacity = String(smooth(clamp((pullback - 0.55) / 0.45, 0, 1)));
     view.classList.toggle("lap-revealed", pullback > 0.85);
@@ -1418,7 +1410,6 @@
       openingVisit=false;
       pullback=0;
       arrivalTime=null;
-      clearReelPause();
       showRoute(1);
       return;
     }
@@ -1487,15 +1478,6 @@
       const resume = !["#start", "#garage"].includes(activeHash) && saved.position > 0;
       leaveOpening();
       moveTo(resume ? saved.position * limit : coordFor(score.marks[0]), !resume);
-    }
-    if(b.id==="reel-pause" && arrivalTime!==null){
-      if(reelPaused){
-        arrivalTime += performance.now()-pauseAt;
-        clearReelPause(); requestPaint();
-      }else{
-        reelPaused=true; pauseAt=performance.now();
-        b.textContent="Resume reel"; b.setAttribute("aria-pressed","true");
-      }
     }
     if (b.id === "ending" && cam >= limit - 14) {
       if(reelVisit) exitToCollection("#collection/story");
